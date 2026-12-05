@@ -46,6 +46,8 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- count the machine config in the status path and mirror settings complete
+- help lists the colon form Claude Code actually completes
 - survive a stale repo pointer and keep cache-copy settings
 - gate edge cases, refresh version compare, and doc claims
 - align help, docs, and restart wording with real behavior
