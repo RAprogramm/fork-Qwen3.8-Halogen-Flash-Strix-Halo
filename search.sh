@@ -116,6 +116,13 @@ start_service() {
         echo "Halogen Flash is not running. Run ./run.sh, then ./search.sh start." >&2
         return 1
     fi
+    # Up is already done. A second call leaves the running service alone rather
+    # than removing it and starting another, so two callers that both notice a
+    # start going up cannot knock the service over.
+    if podman_container_running "$HFS_SEARCH_CONTAINER"; then
+        echo "Search service: up."
+        return 0
+    fi
     if ! podman image exists "$SEARCH_IMAGE"; then
         echo "Downloading the search service (~100 MB)..."
     fi

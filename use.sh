@@ -68,8 +68,15 @@ if [ "$FORCE" -eq 0 ] && podman_container_running "$container" \
     exit 0
 fi
 
+# Without a port there is nothing to wait for, and stopping a working server to
+# find that out is worse than saying it here. config.env is the only source.
+if [ -z "$(server_setting PORT)" ]; then
+    echo "Error: no port in config.env, so nothing can be waited for. Run ./setup.sh first." >&2
+    exit 1
+fi
+
 # The search service borrows the model's network: it must be gone before a
-# model stops. The hook after the start below rebuilds it.
+# model stops. run.sh brings it back beside the model it starts.
 search_down
 
 for key in "${MODEL_KEYS[@]}"; do
@@ -96,18 +103,7 @@ done
 START_LOG="$(start_log_dir)/start-$(date +%Y-%m-%d-%H-%M-%S).log"
 prune_start_logs "$(dirname "$START_LOG")"
 setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >"$START_LOG" 2>&1 &
-
-# The search service must answer before the server finishes starting: the
-# server checks the search address once at startup and remembers the answer.
-# The service borrows the model's network, so it can start the moment the
-# model's container is up — while the model is still loading.
-if search_configured; then
-    for _ in $(seq 30); do
-        podman_container_running "$container" && break
-        sleep 1
-    done
-    "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
-fi
+START_PID=$!
 
 echo "Starting ${TARGET}... waiting for it to answer (a cold start reads the model first, a few minutes)."
 echo "Everything the engine prints: $START_LOG"
@@ -115,13 +111,17 @@ API_KEY="$(server_setting HALOGEN_API_KEY)"
 PORT="$(server_setting PORT)"
 deadline=$(( $(date +%s) + READY_TIMEOUT ))
 while ! curl -sf -m 3 -H "Authorization: Bearer ${API_KEY:-none}" "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; do
+    # A start that has already given up is not a slow one. Its own last lines
+    # name the reason, and reading them now beats waiting ten minutes for an
+    # answer that cannot arrive.
+    if ! podman_container_running "$container" && ! detached_alive "$START_PID"; then
+        echo "Error: the start stopped before the model answered. Its last lines:" >&2
+        tail -n 20 "$START_LOG" >&2
+        exit 1
+    fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
         echo "Error: ${TARGET} did not answer within $(( READY_TIMEOUT / 60 )) minutes." >&2
-        if podman_container_running "$container"; then
-            echo "It is still coming up. Watch it: podman logs ${container}" >&2
-        else
-            echo "The server stopped before answering. Its last words are the end of: $START_LOG" >&2
-        fi
+        echo "It is still coming up. Watch it: podman logs ${container}" >&2
         exit 1
     fi
     sleep 5

@@ -288,20 +288,67 @@ check "use --force restarts the same model" "Live:" fakes env HOME="$SANDBOX/lif
 sleep 2
 grep -q '^halogen-flash running' "$FAKE_PODMAN_STATE" \
     && ok "the model is up again" || bad "the model never came back"
+# The service comes up beside the model, while it loads: run.sh starts it, so it
+# arrives on every start path, not only the one that goes through use.sh.
+for _ in $(seq 10); do
+    grep -q 'run -d --name halogen-search' "$FAKE_PODMAN_LOG" && break
+    sleep 1
+done
 grep -q '^halogen-search running' "$FAKE_PODMAN_STATE" \
-    && ok "the search service comes back with it" || bad "the search service stayed down"
+    && ok "the search service comes back with the model" || bad "the search service stayed down"
 
 fake_reset
-check "use gives up when the model never answers" "did not answer" \
-    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
-check_rc "use timeout exits 1" 1 \
-    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
-check "a start that dies names the log its reason is in" "stopped before answering" \
-    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 \
+check "a start that dies names the log its reason is in" "stopped before the model answered" \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=30 FAKE_CURL_FAIL=1 \
+    FAKE_PODMAN_NO_RUN=1 "$REPO/use.sh" qwen --force
+check_rc "a dead start exits 1" 1 \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=30 FAKE_CURL_FAIL=1 \
     FAKE_PODMAN_NO_RUN=1 "$REPO/use.sh" qwen --force
 ls "$SANDBOX/lifehome/.local/state/halogen-flash/logs"/start-*.log >/dev/null 2>&1 \
     && ok "a detached start keeps its output where it can be read" \
     || bad "the detached start wrote no log"
+
+# A start that is still working must not be mistaken for a dead one: the fake
+# holds the container open, so use.sh waits and then gives up on the clock.
+fake_reset
+check "a start that never answers gives up when the clock runs out" "did not answer" \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 \
+    FAKE_PODMAN_HOLD=20 "$REPO/use.sh" qwen --force
+check "a start still coming up says where to watch it" "still coming up" \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 \
+    FAKE_PODMAN_HOLD=20 "$REPO/use.sh" qwen --force
+
+fake_reset
+check "use refuses to start without a port to wait on" "no port in config.env" \
+    fakes env HOME="$SANDBOX/lifehome" bash -c \
+    "mkdir -p '$SANDBOX/noport' && cp -r '$ROOT'/*.sh '$ROOT/lib' '$SANDBOX/noport/' && \
+     grep -v '^PORT=' '$REPO/config.env' > '$SANDBOX/noport/config.env' && \
+     '$SANDBOX/noport/use.sh' qwen"
+check_rc "no port means no start, not a stopped server" 1 \
+    fakes env HOME="$SANDBOX/lifehome" bash -c \
+    "grep -v '^PORT=' '$REPO/config.env' > '$SANDBOX/noport/config.env' && \
+     '$SANDBOX/noport/use.sh' qwen"
+
+fake_reset; fake_state "halogen-flash running rm" "halogen-search running -"
+check "search.sh start leaves a running service alone" "up." \
+    fakes env HOME="$SANDBOX/lifehome" "$REPO/search.sh" start
+if grep -q '^podman run' "$FAKE_PODMAN_LOG"; then
+    bad "a second start rebuilt a service that was already up"
+else
+    ok "a second start rebuilds nothing"
+fi
+
+fake_reset
+# run.sh owns the search service: whatever starts the model brings it up, so a
+# search configured in config.env is never silently missing.
+fakes env HOME="$SANDBOX/lifehome" "$REPO/run.sh" >/dev/null 2>&1
+for _ in $(seq 10); do
+    grep -q 'run -d --name halogen-search' "$FAKE_PODMAN_LOG" && break
+    sleep 1
+done
+grep -q 'run -d --name halogen-search' "$FAKE_PODMAN_LOG" \
+    && ok "a bare ./run.sh brings the search service up beside the model" \
+    || bad "a bare ./run.sh left the search service down"
 
 echo "== start logs"
 LOGBOX="$SANDBOX/logbox"
@@ -312,6 +359,123 @@ left=$(ls "$LOGBOX" 2>/dev/null | wc -l)
 [ "$left" -eq 10 ] && ok "only the newest ten start logs are kept" || bad "$left logs left instead of 10"
 bash -c ". '$ROOT/lib/common.sh'; prune_start_logs '$SANDBOX/no-such-folder'" \
     && ok "pruning a folder that is not there says nothing" || bad "pruning a missing folder failed"
+MIXBOX="$SANDBOX/mixbox"
+mkdir -p "$MIXBOX"
+for i in $(seq -w 1 4); do printf 'x\n' > "$MIXBOX/start-2026-01-01-00-$i.log"; done
+for i in $(seq -w 1 4); do printf 'x\n' > "$MIXBOX/restart-2026-01-01-01-$i.log"; done
+for i in $(seq -w 1 4); do printf 'x\n' > "$MIXBOX/setup-2026-01-01-02-$i.log"; done
+bash -c ". '$ROOT/lib/common.sh'; prune_start_logs '$MIXBOX'"
+left=$(ls "$MIXBOX" 2>/dev/null | wc -l)
+[ "$left" -eq 10 ] && ok "restart and setup logs are pruned with the rest" || bad "$left logs left instead of 10"
+for kind in start restart setup; do
+    kept="$(find "$MIXBOX" -name "${kind}-*.log" | wc -l)"
+    [ "$kept" -gt 0 ] && ok "the newest ${kind} log survives the prune" \
+        || bad "no ${kind} log survived"
+done
+
+echo "== the scripts agree with each other"
+# A command the plugin offers and the gate does not know answers "Unknown
+# command" — the one gap a new command file can open on its own.
+gate_missing="$(python3 - "$ROOT/.claude/hooks/hfs-gate.sh" "$ROOT/.claude-plugin/commands" <<'PY'
+import glob, os, re, sys
+patterns = set()
+for line in open(sys.argv[1]):
+    m = re.match(r"^    ([^)=]*)\)", line)
+    if not m:
+        continue
+    for part in m.group(1).split("|"):
+        if re.fullmatch(r"[a-z]+", part.strip().strip('"')):
+            patterns.add(part.strip().strip('"'))
+missing = []
+for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.md"))):
+    name = os.path.basename(path)[:-3]
+    if name not in patterns:
+        missing.append(name)
+print(" ".join(missing))
+PY
+)"
+[ -z "$gate_missing" ] && ok "every command file has a branch in the gate" \
+    || bad "commands the gate never answers:$gate_missing"
+no_desc=""
+for f in "$ROOT"/.claude-plugin/commands/*.md; do
+    grep -q '^description: ' "$f" || no_desc="$no_desc $(basename "$f")"
+done
+[ -z "$no_desc" ] && ok "every command file says what it does" \
+    || bad "command files with no description:$no_desc"
+
+# The login unit must ask for the network, not merely order itself after it,
+# and a start that fails at boot has to be tried again.
+grep -q 'Wants=network-online.target' "$ROOT/npu.sh" \
+    && ok "the login unit asks for the network" \
+    || bad "the login unit can run before the network exists"
+grep -q 'Restart=on-failure' "$ROOT/npu.sh" \
+    && ok "the login unit retries a start that failed" \
+    || bad "the login unit fails once and stays down"
+
+# setup.sh and npu.sh must want the same IOMMU state: amd_iommu=off is the same
+# GPU speed with the NPU hidden from its driver, so asking for it breaks the
+# small models on every machine that follows setup's advice.
+expected_block="$(sed -n '/^EXPECTED_PARAMS=(/,/^)/p' "$ROOT/setup.sh")"
+printf '%s' "$expected_block" | grep -q 'iommu.passthrough=1' \
+    && ok "setup asks for the IOMMU state the NPU needs" \
+    || bad "setup does not ask for iommu.passthrough=1"
+printf '%s' "$expected_block" | grep -q 'amd_iommu=off' \
+    && bad "setup still asks for the param that hides the NPU" \
+    || ok "setup never asks for amd_iommu=off"
+
+echo "== machine-level settings"
+# A plugin cache folder holds no config.env, and the settings setup wrote there
+# live on at machine level. Every script reads them the same way, run.sh
+# included: it is the one that starts the server.
+FBCOPY="$SANDBOX/fbcopy"
+mkdir -p "$FBCOPY" "$SANDBOX/fbhome2/.config/halogen-flash" "$SANDBOX/fbmodels"
+cp -r "$ROOT"/*.sh "$ROOT/lib" "$FBCOPY/"
+{
+    printf 'BIND_HOST=127.0.0.1\nPORT=8731\n'
+    printf 'MODELS_DIR=%s\n' "$SANDBOX/fbmodels"
+    printf 'HALOGEN_IMAGE=halogen:test\n'
+} > "$SANDBOX/fbhome2/.config/halogen-flash/config.env"
+fake_reset
+fb_out="$(fakes env HOME="$SANDBOX/fbhome2" "$FBCOPY/run.sh" 2>&1)"
+if printf '%s' "$fb_out" | grep -qF "config.env not found"; then
+    bad "run.sh ignores the machine-level settings"
+else
+    ok "run.sh reads the machine-level settings when its folder has none"
+fi
+printf '%s' "$fb_out" | grep -qF "Endpoint:" \
+    && ok "the machine-level settings are enough to start" \
+    || { bad "run.sh did not start from the machine-level settings"; printf '%s\n' "$fb_out" | sed 's/^/       | /'; }
+
+fake_reset
+check "run.sh rejects a weights folder it cannot mount" "must be an absolute path" \
+    fakes env HOME="$SANDBOX/lifehome" bash -c \
+    "mkdir -p '$SANDBOX/relrepo' && cp -r '$ROOT'/*.sh '$ROOT/lib' '$SANDBOX/relrepo/' && \
+     sed 's|^MODELS_DIR=.*|MODELS_DIR=models|' '$REPO/config.env' > '$SANDBOX/relrepo/config.env' && \
+     '$SANDBOX/relrepo/run.sh'"
+
+echo "== the NPU knobs reach both shapes"
+# The memory floor config.env sets guards the host either way, so serve must
+# pass it on and not only let run.sh do it.
+FLOOR_REPO="$SANDBOX/floorrepo"
+mkdir -p "$FLOOR_REPO"
+cp -r "$ROOT"/*.sh "$ROOT/lib" "$FLOOR_REPO/"
+{
+    printf 'BIND_HOST=127.0.0.1\nPORT=8731\n'
+    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen-models"
+    printf 'HALOGEN_IMAGE=halogen:test\nHALOGEN_NPU_MODELS=decider-0.8b\n'
+    printf 'HALOGEN_NPU_HOST_FLOOR_GIB=40\n'
+} > "$FLOOR_REPO/config.env"
+fake_reset
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null \
+    "$FLOOR_REPO/npu.sh" serve >/dev/null 2>&1
+grep -qF 'HALOGEN_NPU_HOST_FLOOR_GIB=40' "$FAKE_PODMAN_LOG" \
+    && ok "the memory floor reaches a server with no checkpoint" \
+    || bad "serve dropped the memory floor config.env names"
+# A name the image's manifest does not carry is a folder of your own: its size
+# is measured, not guessed, and the start goes on.
+grep -q '^halogen-flash running' "$FAKE_PODMAN_STATE" \
+    && ok "a model the manifest does not list does not stop the start" \
+    || bad "serve gave up on a model named outside the manifest"
 
 echo "== search settings survive a plugin update"
 SEARCH_HOME="$SANDBOX/searchhome"

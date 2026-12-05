@@ -14,7 +14,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
+# This folder's settings first, the machine-level copy after: a plugin update
+# replaces the folder it was installed in, and the settings setup wrote there
+# live on in the machine copy. Every other script reads them the same way.
 CONFIG_FILE="$SCRIPT_DIR/config.env"
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    CONFIG_FILE="$HFS_CONFIG_FALLBACK"
+fi
 DOWNLOAD_REPO="peonist-ai/halogen-qwen3.8-flash-next"
 
 # ── Arguments ────────────────────────────────────────────────────────────────
@@ -50,6 +56,12 @@ fi
 require_not_root
 load_config "$CONFIG_FILE"
 MODELS_DIR="${MODELS_DIR:-$(model_dir qwen)}"
+# The weights folder is mounted into the container by name, so podman needs it
+# spelled in full; a relative one fails inside the engine, far from here.
+if [[ "$MODELS_DIR" != /* ]]; then
+    echo "Error: MODELS_DIR must be an absolute path, got '$MODELS_DIR' in config.env." >&2
+    exit 1
+fi
 
 # Validate required vars
 for var in BIND_HOST PORT HALOGEN_IMAGE; do
@@ -440,6 +452,12 @@ cleanup() {
     search_down >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+# The search service borrows the model's network namespace, so it can only start
+# once this container is up — and it has to be up before the model finishes
+# loading, because the server asks for it once. It waits in the background while
+# the engine reads the weights.
+search_up_beside "$CONTAINER_NAME" &
 
 # Run in foreground. With --log, everything the engine prints is also kept in
 # a file — the whole story for anyone debugging a bad start.

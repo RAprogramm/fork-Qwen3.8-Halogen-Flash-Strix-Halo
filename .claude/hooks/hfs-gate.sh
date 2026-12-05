@@ -85,8 +85,14 @@ case "$cmd" in
         declare -n cur_label="MODEL_LABEL_$cur"
         # Detached on purpose: the restart outlives this chat, because the
         # model answering here goes down with it and returns minutes later.
-        setsid nohup "$ROOT/use.sh" "$cur" --force </dev/null >>"${HFS_RESTART_LOG:-$ROOT/restart.log}" 2>&1 &
-        out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back."
+        # Its log lives at machine level: a plugin update replaces the folder
+        # this copy sits in, and the record of a restart that failed has to
+        # outlive the folder it failed in.
+        restart_log="${HFS_RESTART_LOG:-$(start_log_dir)/restart-$(date +%Y-%m-%d-%H-%M-%S).log}"
+        prune_start_logs "$(dirname "$restart_log")"
+        setsid nohup "$ROOT/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
+        out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back.
+Everything the restart prints: $restart_log"
         unset -n cur_label
         ;;
     models)     out=$("$ROOT/models.sh" 2>&1) ;;

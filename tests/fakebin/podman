@@ -97,8 +97,11 @@ case "$cmd" in
         ;;
     run)
         # FAKE_PODMAN_NO_RUN=1 makes a start fail to leave anything behind, the
-        # way a container that dies on the way up does.
+        # way a container that dies on the way up does. FAKE_PODMAN_HOLD keeps a
+        # start open for that many seconds, the way a model that is still
+        # loading keeps its starter waiting.
         [ "${FAKE_PODMAN_NO_RUN:-0}" = "1" ] && exit 0
+        [ -n "${FAKE_PODMAN_HOLD:-}" ] && sleep "${FAKE_PODMAN_HOLD}"
         name="" rmflag="-"
         args=("$@")
         for ((i = 0; i < ${#args[@]}; i++)); do

@@ -81,13 +81,17 @@ elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
     if pgrep -f "$SCRIPT_DIR/setup.sh" >/dev/null 2>&1; then
         echo "Setup is already running. Watch: /halogen status"
     else
-        setsid nohup "$SCRIPT_DIR/setup.sh" </dev/null >"$SCRIPT_DIR/setup.log" 2>&1 &
+        # The log lives at machine level, where a plugin update cannot reach it.
+        setup_log="$(start_log_dir)/setup-$(date +%Y-%m-%d-%H-%M-%S).log"
+        prune_start_logs "$(dirname "$setup_log")"
+        setsid nohup "$SCRIPT_DIR/setup.sh" </dev/null >"$setup_log" 2>&1 &
         if [ "$model_missing" -eq 1 ]; then
             echo "Starting the download of $first_label (~110 GiB) in the background."
         else
             echo "Starting ./setup.sh in the background: it writes config.env with default answers."
         fi
         echo "It keeps running after this answer. Watch: /halogen status"
+        echo "Everything it prints: $setup_log"
         echo "When it is done, start the server: /halogen start"
     fi
 else

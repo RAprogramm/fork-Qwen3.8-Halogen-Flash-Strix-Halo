@@ -193,7 +193,8 @@ prune_start_logs() {
     local -a logs=()
     [ -d "$dir" ] || return 0
     shopt -s nullglob
-    logs=("$dir"/run-*.log "$dir"/serve-*.log "$dir"/start-*.log)
+    logs=("$dir"/run-*.log "$dir"/serve-*.log "$dir"/start-*.log \
+        "$dir"/restart-*.log "$dir"/setup-*.log)
     shopt -u nullglob
     n=$(( ${#logs[@]} - keep ))
     (( n > 0 )) || return 0
@@ -300,6 +301,36 @@ search_port() {
         p=$(( p + 1 ))
     done
     printf '%s' "$p"
+}
+
+# search_up_beside <container> — bring the search service up beside a model that
+# is still coming up, and say nothing when config.env asks for no search. The
+# service borrows the model's network, so it can start the moment the container
+# is there, and the server checks the search address once while it loads: a
+# service that arrives after the load is a server with no searches. run.sh runs
+# this in the background, because its own container start is the foreground.
+search_up_beside() {
+    local container="$1" tries=60
+    search_configured || return 0
+    while [ "$tries" -gt 0 ]; do
+        podman_container_running "$container" && break
+        sleep 1
+        tries=$(( tries - 1 ))
+    done
+    podman_container_running "$container" || return 0
+    "$HFS_ROOT/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
+}
+
+# detached_alive <pid> — a start this script left behind still runs. A process
+# that has exited but was never reaped answers a plain kill -0 as a zombie, so
+# the state is read too: a dead start has to look dead, or a caller waits
+# minutes for a model that is never coming.
+detached_alive() {
+    kill -0 "$1" 2>/dev/null || return 1
+    case "$(ps -o state= -p "$1" 2>/dev/null)" in
+        Z*) return 1 ;;
+        *)  return 0 ;;
+    esac
 }
 
 # ── NPU sidecar ──────────────────────────────────────────────────────────────
