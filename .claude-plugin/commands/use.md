@@ -1,6 +1,6 @@
 ---
-description: Switch the server to another installed model
-argument-hint: [qwen|inkling]
+description: Switch the server to another installed model; with no argument, shows what runs now
+argument-hint: [qwen|inkling] [--force]
 order: 23
 ---
 

@@ -28,7 +28,7 @@ for path in glob.glob(os.path.join(commands_dir, "*.md")):
     text = open(path, encoding="utf-8").read()
     front = re.match(r"^---\n(.*?)\n---", text, re.S)
     fields = dict(re.findall(r"^([A-Za-z-]+):[ \t]*(.*)$", front.group(1), re.M)) if front else {}
-    cmd = f"/halogen {name}"
+    cmd = f"/halogen:{name}"
     if fields.get("argument-hint"):
         cmd += " " + fields["argument-hint"]
     if fields.get("aliases"):
@@ -39,7 +39,6 @@ rows.sort(key=lambda r: (r[0], r[1]))
 width = max([len(r[2]) for r in rows] + [len("/halogen")]) + 2
 print("Commands:")
 print()
-print(f"  {'/halogen'.ljust(width)}what runs now: model, port, context, speed")
 previous = None
 for order, _, cmd, desc in rows:
     if previous is not None and order - previous >= 10:
@@ -47,6 +46,8 @@ for order, _, cmd, desc in rows:
     previous = order
     print(f"  {cmd.ljust(width)}{desc}")
 print()
+print("  Bare /halogen shows what runs now; /halogen <command> works too")
+print("  (answered by the hook, so it has no completion menu).")
 print(f"  <model> is one of: {' '.join(models)}")
-print(f"Example: /halogen use {os.environ['HFS_EXAMPLE_MODEL']}")
+print(f"Example: /halogen:use {os.environ['HFS_EXAMPLE_MODEL']}")
 PY

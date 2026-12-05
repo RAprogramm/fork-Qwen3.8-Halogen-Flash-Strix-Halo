@@ -105,7 +105,7 @@ help_gate_out=$(bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claud
 for key in "${MODEL_KEYS[@]}"; do
     printf '%s' "$help_gate_out" | grep -q "$key" && ok "gate help names the model key $key" || bad "gate help omits $key"
 done
-check "gate help offers restart" "/halogen restart" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
+check "gate help offers restart" "/halogen:restart" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
 check "gate help shows argument levels" "[confirm]" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
 
 echo "== help generator"
@@ -113,7 +113,7 @@ help_out="$("$ROOT/help.sh")"
 missing=""
 for f in "$ROOT"/.claude-plugin/commands/*.md; do
     stem="$(basename "$f" .md)"
-    printf '%s' "$help_out" | grep -q "/halogen $stem" || missing="$missing $stem"
+    printf '%s' "$help_out" | grep -q "/halogen:$stem" || missing="$missing $stem"
 done
 [ -z "$missing" ] && ok "help lists every command file" || bad "help is missing:$missing"
 check "help shows aliases" "(reload)" "$ROOT/help.sh"
