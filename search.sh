@@ -18,7 +18,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
 
-SEARCH_DIR="$SCRIPT_DIR/search"
 SEARCH_IMAGE="docker.io/searxng/searxng:latest"
 
 have podman || err "podman is needed. Run ./setup.sh to install it."
@@ -50,6 +49,26 @@ search_supported() {
     [ -z "$ver" ] || image_tag_ge "$ver" "$HFS_SEARCH_MIN_VERSION"
 }
 
+# migrate_settings — carry settings left in an older script folder to the
+# machine folder, once. The old spot sat inside the script folder, which a
+# plugin update replaces; the machine folder outlives every update.
+migrate_settings() {
+    local old_dir="$SCRIPT_DIR/search" old_secret="$SCRIPT_DIR/.search-secret"
+    [ "$old_dir" = "$HFS_SEARCH_DIR" ] && return 0
+    if [ -e "$old_dir" ] && [ ! -e "$HFS_SEARCH_DIR" ]; then
+        # A running service still mounts the old folder; podman refuses to
+        # move a live mount point. The service is rebuilt on every start
+        # anyway, so taking it down here costs nothing.
+        podman rm -f "$HFS_SEARCH_CONTAINER" >/dev/null 2>&1 || true
+        mkdir -p "$(dirname "$HFS_SEARCH_DIR")"
+        mv "$old_dir" "$HFS_SEARCH_DIR"
+    fi
+    if [ -f "$old_secret" ] && [ ! -f "$HFS_SEARCH_SECRET" ]; then
+        mkdir -p "$(dirname "$HFS_SEARCH_SECRET")"
+        mv "$old_secret" "$HFS_SEARCH_SECRET"
+    fi
+}
+
 # write_settings — the service's own settings, written once. The secret is
 # random, made once, and stays on this machine. The port is not here: the
 # service gets it from the environment at every start, so a port change in
@@ -58,20 +77,21 @@ search_supported() {
 # back when the settings need rewriting.
 write_settings() {
     local secret
-    [ -f "$SEARCH_DIR/settings.yml" ] && return 0
+    migrate_settings
+    [ -f "$HFS_SEARCH_DIR/settings.yml" ] && return 0
     [ -n "$(search_port)" ] || err "No port in config.env. Run ./setup.sh first."
-    if [ -d "$SEARCH_DIR" ] && [ ! -w "$SEARCH_DIR" ]; then
+    if [ -d "$HFS_SEARCH_DIR" ] && [ ! -w "$HFS_SEARCH_DIR" ]; then
         podman rm -f "$HFS_SEARCH_CONTAINER" >/dev/null 2>&1 || true
-        podman unshare rm -rf "$SEARCH_DIR"
+        podman unshare rm -rf "$HFS_SEARCH_DIR"
     fi
-    mkdir -p "$SEARCH_DIR"
-    chmod 700 "$SEARCH_DIR" 2>/dev/null || true
-    if [ ! -f "$SCRIPT_DIR/.search-secret" ]; then
-        od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$SCRIPT_DIR/.search-secret"
+    mkdir -p "$HFS_SEARCH_DIR"
+    chmod 700 "$HFS_SEARCH_DIR" 2>/dev/null || true
+    if [ ! -f "$HFS_SEARCH_SECRET" ]; then
+        od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$HFS_SEARCH_SECRET"
     fi
-    chmod 600 "$SCRIPT_DIR/.search-secret"
-    secret="$(cat "$SCRIPT_DIR/.search-secret")"
-    cat > "$SEARCH_DIR/settings.yml" <<EOF
+    chmod 600 "$HFS_SEARCH_SECRET"
+    secret="$(cat "$HFS_SEARCH_SECRET")"
+    cat > "$HFS_SEARCH_DIR/settings.yml" <<EOF
 use_default_settings: true
 general:
   instance_name: "Halogen Search"
@@ -83,7 +103,7 @@ search:
     - html
     - json
 EOF
-    chmod 600 "$SEARCH_DIR/settings.yml" 2>/dev/null || true
+    chmod 600 "$HFS_SEARCH_DIR/settings.yml" 2>/dev/null || true
 }
 
 # start_service — (re)starts the service beside the running server. The
@@ -103,7 +123,7 @@ start_service() {
         --network "container:$name" \
         -e "SEARXNG_PORT=$(search_port)" \
         -e "SEARXNG_BIND_ADDRESS=127.0.0.1" \
-        -v "$SEARCH_DIR:/etc/searxng:z" \
+        -v "$HFS_SEARCH_DIR:/etc/searxng:z" \
         "$SEARCH_IMAGE" >/dev/null
     echo "Search service: up."
 }

@@ -44,6 +44,13 @@ HFS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # whose own folder has no config.env reads this one instead of guessing.
 HFS_CONFIG_FALLBACK="$HOME/.config/halogen-flash/config.env"
 
+# HFS_SEARCH_DIR — the search service's own settings and secret, kept at
+# machine level beside the config fallback: a plugin update replaces the
+# script folder, and the service must survive it. One machine runs one
+# search service, as it already shares one container name.
+HFS_SEARCH_DIR="$HOME/.config/halogen-flash/search"
+HFS_SEARCH_SECRET="$HOME/.config/halogen-flash/.search-secret"
+
 MODEL_KEYS=(qwen inkling)
 MODEL_LABEL_qwen="Qwen3.8-Flash-Next"
 MODEL_LABEL_inkling="Inkling"

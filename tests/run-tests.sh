@@ -163,6 +163,10 @@ mkdir -p "$REPO"
 cp -r "$ROOT"/*.sh "$ROOT/lib" "$ROOT/.claude" "$ROOT/.claude-plugin" "$ROOT/config.env" "$REPO/"
 export FAKE_PODMAN_STATE="$SANDBOX/state"
 export FAKE_PODMAN_LOG="$SANDBOX/log"
+# Scripts that start the search service write their settings at machine
+# level; the lifecycle tests get a sandbox home so nothing lands in the
+# real one. The models folder is there too for runs without a config.env.
+mkdir -p "$SANDBOX/lifehome/models/halogen-models"
 fakes() { env PATH="$FAKEBIN:$PATH" "$@"; }
 fake_reset() { : > "$FAKE_PODMAN_STATE"; : > "$FAKE_PODMAN_LOG"; }
 fake_state() { printf '%s\n' "$@" > "$FAKE_PODMAN_STATE"; }
@@ -184,7 +188,7 @@ fake_reset
 check "stop with nothing running says so" "No running Halogen Flash" fakes "$REPO/stop.sh"
 
 fake_reset; fake_state "halogen-flash running rm" "halogen-search running -"
-check "use --force restarts the same model" "Live:" fakes env READY_TIMEOUT=60 "$REPO/use.sh" qwen --force
+check "use --force restarts the same model" "Live:" fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=60 "$REPO/use.sh" qwen --force
 sleep 2
 grep -q '^halogen-flash running' "$FAKE_PODMAN_STATE" \
     && ok "the model is up again" || bad "the model never came back"
@@ -196,6 +200,51 @@ check "use gives up when the model never answers" "did not answer" \
     fakes env READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
 check_rc "use timeout exits 1" 1 \
     fakes env READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
+
+echo "== search settings survive a plugin update"
+SEARCH_HOME="$SANDBOX/searchhome"
+SEARCH_REPO="$SANDBOX/searchrepo"
+mkdir -p "$SEARCH_HOME" "$SEARCH_REPO"
+cp -r "$ROOT"/*.sh "$ROOT/lib" "$SEARCH_REPO/"
+printf 'PORT=8081\n' > "$SEARCH_REPO/config.env"
+fake_reset; fake_state "halogen-flash running"
+fakes env HOME="$SEARCH_HOME" "$SEARCH_REPO/search.sh" start >/dev/null 2>&1
+if [ -f "$SEARCH_HOME/.config/halogen-flash/search/settings.yml" ]; then
+    ok "the search settings live in the machine folder"
+else
+    bad "the search settings landed in the script folder instead"
+fi
+[ ! -e "$SEARCH_REPO/search" ] \
+    && ok "nothing search-related lands in the script folder" \
+    || bad "the search settings still land in the script folder"
+[ -f "$SEARCH_HOME/.config/halogen-flash/.search-secret" ] \
+    && ok "the secret lives beside the machine config" \
+    || bad "the secret is not beside the machine config"
+if grep -m1 '^podman run' "$FAKE_PODMAN_LOG" | grep -qF "$SEARCH_HOME/.config/halogen-flash/search"; then
+    ok "the service mounts the machine folder"
+else
+    bad "the service still mounts the script folder"
+fi
+
+fake_reset; fake_state "halogen-flash running" "halogen-search running"
+OLD_HOME="$SANDBOX/oldhome"
+OLD_REPO="$SANDBOX/oldrepo"
+mkdir -p "$OLD_HOME" "$OLD_REPO/search"
+cp -r "$ROOT"/*.sh "$ROOT/lib" "$OLD_REPO/"
+printf 'PORT=8081\n' > "$OLD_REPO/config.env"
+printf 'old settings\n' > "$OLD_REPO/search/settings.yml"
+printf 'oldsecret\n' > "$OLD_REPO/.search-secret"
+fakes env HOME="$OLD_HOME" "$OLD_REPO/search.sh" start >/dev/null 2>&1
+if grep -q "old settings" "$OLD_HOME/.config/halogen-flash/search/settings.yml" 2>/dev/null; then
+    ok "settings left in an old folder are carried to the machine folder"
+else
+    bad "old settings were not carried over"
+fi
+if [ ! -e "$OLD_REPO/search" ] && [ ! -e "$OLD_REPO/.search-secret" ]; then
+    ok "the old copies are gone"
+else
+    bad "old copies remain behind"
+fi
 
 fake_reset; fake_state "halogen-flash running rm"
 mkdir -p "$SANDBOX/home/models/halogen-inkling"
@@ -222,7 +271,7 @@ fi
 fake_reset; fake_state "halogen-flash running rm"
 restart_log="$SANDBOX/restart.log"
 check "gate restart answers at once" "Restarting" \
-    bash -c "printf '{\"prompt\":\"/halogen restart\"}' | HFS_RESTART_LOG='$restart_log' PATH='$FAKEBIN:$PATH' '$REPO/.claude/hooks/hfs-gate.sh'"
+    bash -c "printf '{\"prompt\":\"/halogen restart\"}' | HOME='$SANDBOX/lifehome' HFS_RESTART_LOG='$restart_log' PATH='$FAKEBIN:$PATH' '$REPO/.claude/hooks/hfs-gate.sh'"
 for _ in $(seq 20); do
     grep -q "Live:" "$restart_log" 2>/dev/null && break
     sleep 1
@@ -232,7 +281,7 @@ grep -q "Live:" "$restart_log" \
 
 fake_reset
 check "gate start waits for the model" "Live:" \
-    bash -c "printf '{\"prompt\":\"/halogen start\"}' | PATH='$FAKEBIN:$PATH' '$REPO/.claude/hooks/hfs-gate.sh'"
+    bash -c "printf '{\"prompt\":\"/halogen start\"}' | HOME='$SANDBOX/lifehome' PATH='$FAKEBIN:$PATH' '$REPO/.claude/hooks/hfs-gate.sh'"
 
 printf '{"env":{"FOO":"bar"},"model":"something-else"}\n' > "$SANDBOX/settings.json"
 check "claude-config points Claude at the server" "ANTHROPIC_BASE_URL" \
