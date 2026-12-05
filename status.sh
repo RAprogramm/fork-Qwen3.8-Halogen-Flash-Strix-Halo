@@ -95,7 +95,19 @@ if kv and pool:
              f"{kv} · {int(float(used)):,} of {pool:,} positions ({pct}%)"))
     else:
         line("KV cache", c(G, f"{kv} · pool {pool:,} positions"))
+# The NPU sidecar lists itself beside the big model: /v1/models carries every
+# model the server holds, so anything that is not the main one runs on the NPU.
+try:
+    ids = [d.get("id", "") for d in json.loads(get("/v1/models")).get("data", [])]
+except Exception:
+    ids = []
+side = [i for i in ids if i and i != h.get("model")]
+if side:
+    line("NPU side", c(G, f"{len(side)} loaded · ") + ", ".join(side))
 PYEOF
+if npu_wanted && [ -z "$(npu_device)" ]; then
+    printf '  %-12s%s\n' "NPU side" "${C_YELLOW}named in config.env${C_OFF} — no device yet: ./npu.sh host-check"
+fi
 fresh="$(weights_fresh 2>/dev/null)" || true
 case "$fresh" in
     current) printf '  %-12s%s\n' Weights "${C_GREEN}current${C_OFF}${C_DIM} — matches the Hugging Face listing${C_OFF}" ;;

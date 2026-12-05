@@ -328,6 +328,26 @@ if [[ "$KV8_ON" == "true" && "${HALOGEN_EXTRA_ENV:-}" == *HALOGEN_COMPOSABLE_CON
     warn "The 8-bit KV cache and HALOGEN_COMPOSABLE_CONTEXT=1 cannot be combined. Halogen Flash will refuse to start."
 fi
 
+# The NPU sidecar: the small models that run beside the big one on the same
+# port, named in config.env. The driver publishes them only with the IOMMU on,
+# and a server that is told to serve them without the device refuses to start
+# at all — so without the device the sidecar is dropped here with a line that
+# says why, and the big model starts as it always did.
+NPU_MODELS="${HALOGEN_NPU_MODELS:-}"
+NPU_DEVICE="$(npu_device)"
+if [[ -n "$NPU_MODELS" ]]; then
+    if [[ -n "$NPU_DEVICE" ]]; then
+        CMD+=(--device "$NPU_DEVICE")
+        CMD+=(-e "HALOGEN_NPU_MODELS=$NPU_MODELS")
+        if [[ -n "${HALOGEN_NPU_HOST_FLOOR_GIB:-}" ]]; then
+            CMD+=(-e "HALOGEN_NPU_HOST_FLOOR_GIB=$HALOGEN_NPU_HOST_FLOOR_GIB")
+        fi
+    else
+        warn "config.env names NPU models, but ${HALOGEN_NPU_DEVICE:-/dev/accel/accel0} is not there: starting without them."
+        warn "The NPU driver needs the IOMMU on. ./npu.sh host-check names the fix."
+    fi
+fi
+
 CMD+=("$HALOGEN_IMAGE")
 
 # Pull the image if it is not here yet
@@ -362,6 +382,13 @@ if [[ "$KV8_ON" == "true" ]]; then
 echo "  KV cache:   8-bit"
 else
 echo "  KV cache:   16-bit"
+fi
+if [[ -n "$NPU_MODELS" ]]; then
+    if [[ -n "$NPU_DEVICE" ]]; then
+echo "  NPU side:   $NPU_MODELS"
+    else
+echo "  NPU side:   named in config.env, skipped — no device"
+    fi
 fi
 echo ""
 echo "  Endpoint:  http://$DISPLAY_HOST:$PORT/v1/chat/completions"

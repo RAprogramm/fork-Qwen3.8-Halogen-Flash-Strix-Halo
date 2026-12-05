@@ -260,6 +260,32 @@ mkdir -p "$SANDBOX/emptyhome"
 check "run.sh refuses a model without weights" "weights are not in" \
     fakes env HOME="$SANDBOX/emptyhome" "$REPO/run.sh" inkling
 
+echo "== NPU sidecar"
+# The sidecar rides along only when the driver has published its device. Named
+# without it, the server refuses to start at all, so run.sh drops the sidecar
+# and the big model still comes up. HALOGEN_NPU_DEVICE stands in for the node.
+NPU_REPO="$SANDBOX/npurepo"
+mkdir -p "$NPU_REPO"
+cp -r "$ROOT"/*.sh "$ROOT/lib" "$NPU_REPO/"
+{
+    printf 'BIND_HOST=127.0.0.1\nPORT=8731\n'
+    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen-models"
+    printf 'HALOGEN_IMAGE=halogen:test\nHALOGEN_NPU_MODELS=decider-0.8b\n'
+} > "$NPU_REPO/config.env"
+fake_reset
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/run.sh" >/dev/null 2>&1
+grep -qF -- '--device /dev/null' "$FAKE_PODMAN_LOG" \
+    && ok "the device is passed when the driver published one" \
+    || bad "the device never reached the container"
+grep -qF 'HALOGEN_NPU_MODELS=decider-0.8b' "$FAKE_PODMAN_LOG" \
+    && ok "the named models reach the container" \
+    || bad "the model list never reached the container"
+fake_reset
+check "a named sidecar with no device is skipped, not fatal" "starting without them" \
+    fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE="$SANDBOX/no-such-node" "$NPU_REPO/run.sh"
+grep -qF "$SANDBOX/no-such-node" "$FAKE_PODMAN_LOG" \
+    && bad "the missing device was still passed" || ok "the missing device is left out"
+
 fake_reset; fake_state "halogen-flash running rm"
 check "use on the running model changes nothing" "already running" fakes "$REPO/use.sh" qwen
 if grep -q '^podman stop' "$FAKE_PODMAN_LOG"; then

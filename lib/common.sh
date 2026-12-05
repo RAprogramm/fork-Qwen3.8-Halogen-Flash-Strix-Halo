@@ -15,6 +15,7 @@ CONFIG_ALLOWED_KEYS=(
     HALOGEN_CTX HALOGEN_KV_SLOTS HALOGEN_KV_POOL_POSITIONS HALOGEN_KV8
     HALOGEN_VISION_TOWER
     HALOGEN_REASONING_EFFORT
+    HALOGEN_NPU_MODELS HALOGEN_NPU_HOST_FLOOR_GIB
     HALOGEN_EXTRA_ENV
     HF_TOKEN
 )
@@ -156,6 +157,43 @@ search_port() {
         p=$(( p + 1 ))
     done
     printf '%s' "$p"
+}
+
+# ── NPU sidecar ──────────────────────────────────────────────────────────────
+# The small models that run on the Ryzen AI NPU beside the big one, behind the
+# same port. config.env names them; the driver has to have published the
+# device first, which needs the IOMMU on. Without the device the server would
+# refuse to start at all, so every caller treats "no device" as "no sidecar"
+# and the big model keeps serving.
+
+# npu_device — the device node the container gets, empty when there is none.
+# HALOGEN_NPU_DEVICE overrides the path: a test seam, and the way to a second
+# node on a host that has one.
+npu_device() {
+    local dev="${HALOGEN_NPU_DEVICE:-/dev/accel/accel0}"
+    [ -e "$dev" ] && printf '%s' "$dev"
+    return 0
+}
+
+# npu_models — the list config.env names, empty when the sidecar is not asked
+# for. Paths are allowed in it: a checkpoint of your own is named by its folder.
+npu_models() {
+    server_setting HALOGEN_NPU_MODELS
+}
+
+# npu_wanted — config.env asks for the sidecar.
+npu_wanted() {
+    [ -n "$(npu_models)" ]
+}
+
+# npu_ready — asked for and the device is there: run.sh passes it in.
+npu_ready() {
+    npu_wanted && [ -n "$(npu_device)" ]
+}
+
+# npu_dir — where the sidecar's files live, beside the big model's weights.
+npu_dir() {
+    printf '%s/npu' "$(model_dir "${MODEL_KEYS[0]}")"
 }
 
 # The weights the server needs, by name. Sizes and sha256s come live from

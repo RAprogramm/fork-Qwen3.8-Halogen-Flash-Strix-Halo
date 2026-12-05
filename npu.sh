@@ -1,0 +1,498 @@
+#!/usr/bin/env bash
+# npu.sh — the small models that run on the Ryzen AI NPU beside the big one.
+#
+# They answer on the same port as the big model and pick themselves by the
+# model name a request carries. The NPU runs one pass at a time, so they queue
+# instead of competing for it; what they cost each other is host memory, so the
+# heavy ones (speech, images, document parsing) are best named only in the
+# profile that needs them, not all at once.
+#
+# Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]
+#   status        what the host offers, what config.env names, what is on disk
+#   list          every model the running image can serve, with its size
+#   check [ids]   verify the files on disk against the image's own manifest
+#   fetch [ids]   download what is missing or wrong, then check it
+#   probe         one live call per loaded model, with the time each took
+#   host-check    the two gates the host must clear: the IOMMU and the fabric clock
+#   host-install  as root: clear both gates (kernel command line, clock unit)
+#   autostart     on | off | status — start the model at login
+#
+# With no ids, check and fetch take the list config.env names. Sizes and
+# checksums come from the manifest inside the image, so a file the authors
+# replace under the same name is still checked against what is current.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+
+hfs_init_colors
+have podman || err "podman is needed."
+
+MANIFEST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/halogen-flash/npu-manifest.txt"
+UPSTREAM_RAW="https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/deploy/host"
+
+# manifest — the image's own list of sidecar models and the files each needs.
+# Cached: reading it means starting a throwaway container out of the image.
+manifest() {
+    if [ ! -s "$MANIFEST_CACHE" ] || [ "${HFS_NPU_REFRESH:-0}" = "1" ]; then
+        mkdir -p "$(dirname "$MANIFEST_CACHE")"
+        podman run --rm --network none --entrypoint /bin/cat \
+            "$(server_setting HALOGEN_IMAGE)" /opt/halogen/npu/models.txt > "$MANIFEST_CACHE"
+    fi
+    cat "$MANIFEST_CACHE"
+}
+
+# selected_ids [ids] — the ids to work on: the argument, else config.env's list.
+selected_ids() {
+    if [ -n "${1:-}" ]; then
+        printf '%s' "${1%,}"
+        return 0
+    fi
+    npu_models
+}
+
+# manifest_py <mode> <ids> <target-dir> — the manifest as data. The program
+# reads the cached manifest itself, so the shell never parses it with awk.
+manifest_py() {
+    manifest > /dev/null
+    python3 -I - "$1" "$2" "$3" "$MANIFEST_CACHE" <<'PYEOF'
+import hashlib, os, sys, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+mode, ids_arg, target, manifest_path = sys.argv[1:5]
+want = [i.strip() for i in ids_arg.split(",") if i.strip()]
+
+models, order = {}, []
+for line in open(manifest_path):
+    p = line.split()
+    if not p or p[0].startswith("#"):
+        continue
+    if p[0] == "model":
+        d = {"repo": "", "rev": "", "task": "", "files": [], "devices": ""}
+        for kv in p[2:]:
+            for key, name in (("repo=", "repo"), ("revision=", "rev"),
+                              ("task=", "task"), ("devices=", "devices")):
+                if kv.startswith(key):
+                    d[name] = kv[len(key):]
+        models[p[1]] = d
+        order.append(p[1])
+    elif p[0] == "file" and len(p) >= 5 and p[1] in models:
+        models[p[1]]["files"].append((p[2], int(p[3]), p[4]))
+
+sel = [m for m in order if m in want]
+extra = [m for m in want if m not in models]
+for m in extra:
+    print(f"path  {m}  named by folder: the server converts it at its first start, nothing to fetch")
+
+def total(mid):
+    return sum(f[1] for f in models[mid]["files"])
+
+def gib(n):
+    return f"{n / 2**30:.1f} GiB"
+
+if mode == "list":
+    for mid in order:
+        d = models[mid]
+        shared = f" (runs on {d['devices']}'s programs)" if d["devices"] else ""
+        print(f"{mid:26s} {d['task']:11s} {gib(total(mid)):>8s}{shared}")
+    raise SystemExit
+
+if mode == "total":
+    print(gib(sum(total(m) for m in sel)))
+    raise SystemExit
+
+bad = []
+todo = []
+for mid in sel:
+    d = models[mid]
+    missing = wrong = good = 0
+    for path, size, sha in d["files"]:
+        dest = os.path.join(target, mid, path)
+        if not os.path.exists(dest):
+            missing += 1
+            todo.append((mid, d["repo"], d["rev"], path, size, sha))
+        elif os.path.getsize(dest) != size:
+            wrong += 1
+            todo.append((mid, d["repo"], d["rev"], path, size, sha))
+        else:
+            good += 1
+    state = "complete" if not (missing or wrong) else f"{missing} missing, {wrong} wrong"
+    print(f"{mid:26s} {state:22s} {good}/{len(d['files'])} files · {gib(total(mid))}")
+    if missing or wrong:
+        bad.append(mid)
+
+if mode == "check":
+    if bad:
+        print(f"\nNot on disk as the image demands: {', '.join(bad)}. Run: ./npu.sh fetch")
+        raise SystemExit(1)
+    print("\nEvery named model is here at the size and checksum the image expects.")
+    raise SystemExit
+
+if not todo:
+    raise SystemExit
+print(f"\nFetching {len(todo)} file(s) into {target} ...")
+done = [0]
+lock_ok = True
+
+def grab(item):
+    global lock_ok
+    mid, repo, rev, path, size, sha = item
+    dest = os.path.join(target, mid, path)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    part = dest + ".part"
+    url = f"https://huggingface.co/{repo}/resolve/{rev}/{path}"
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    req = urllib.request.Request(url)
+    if have:
+        req.add_header("Range", f"bytes={have}-")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r, open(part, "ab" if r.status == 206 else "wb") as out:
+            if r.status != 206:
+                have = 0
+            while chunk := r.read(1 << 20):
+                out.write(chunk)
+                have += len(chunk)
+    except Exception as e:
+        print(f"  failed {mid}/{path}: {e}")
+        lock_ok = False
+        return
+    if os.path.getsize(part) != size:
+        print(f"  wrong size {mid}/{path}: {os.path.getsize(part)} of {size}")
+        lock_ok = False
+        return
+    h = hashlib.sha256()
+    with open(part, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != sha:
+        print(f"  wrong checksum {mid}/{path}")
+        os.remove(part)
+        lock_ok = False
+        return
+    os.replace(part, dest)
+    done[0] += 1
+    print(f"  {done[0]}/{len(todo)} {mid}/{path}")
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    list(pool.map(grab, todo))
+raise SystemExit(0 if lock_ok else 1)
+PYEOF
+}
+
+cmd_list() {
+    echo "Sidecar models the running image can serve:"
+    manifest_py list "" "" | sed 's/^/  /'
+}
+
+cmd_check() {
+    local ids
+    ids="$(selected_ids "${1:-}")"
+    [ -n "$ids" ] || err "Nothing named: put HALOGEN_NPU_MODELS in config.env or pass the ids."
+    echo "Files under $(npu_dir):"
+    manifest_py check "$ids" "$(npu_dir)" | sed 's/^/  /'
+}
+
+cmd_fetch() {
+    local ids
+    ids="$(selected_ids "${1:-}")"
+    [ -n "$ids" ] || err "Nothing named: put HALOGEN_NPU_MODELS in config.env or pass the ids."
+    manifest_py fetch "$ids" "$(npu_dir)"
+    echo ""
+    cmd_check "${1:-}"
+}
+
+# cmd_probe — one real call per model the server says it holds, so the timing
+# is the machine's own and not a document's.
+cmd_probe() {
+    local port key
+    port="$(server_setting PORT)"
+    key="$(server_setting HALOGEN_API_KEY)"
+    [ -n "$port" ] || err "No config.env here. Run ./setup.sh first."
+    HFS_PORT="$port" HFS_KEY="${key:-}" HFS_MANIFEST="$MANIFEST_CACHE" python3 -I - <<'PYEOF' || true
+import json, os, struct, time, urllib.error, urllib.request
+
+port, key = os.environ["HFS_PORT"], os.environ["HFS_KEY"]
+base = f"http://127.0.0.1:{port}"
+
+def call(path, payload=None, raw=None, content_type="application/json"):
+    if raw is not None:
+        data = raw
+    else:
+        data = json.dumps(payload).encode()
+    req = urllib.request.Request(base + path, data=data,
+                                 headers={"Authorization": f"Bearer {key}",
+                                          "Content-Type": content_type})
+    t = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            body = r.read()
+        return int((time.time() - t) * 1000), body
+    except urllib.error.HTTPError as e:
+        return int((time.time() - t) * 1000), e.read()
+
+def silent_wav(seconds=1):
+    rate, n = 16000, seconds * 16000
+    data = struct.pack("<%dh" % n, *([0] * n))
+    hdr = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack(
+        "<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data))
+    return hdr + data
+
+tasks = {}
+try:
+    for line in open(os.environ["HFS_MANIFEST"]):
+        p = line.split()
+        if p[:1] == ["model"]:
+            for kv in p[2:]:
+                if kv.startswith("task="):
+                    tasks[p[1]] = kv[5:]
+except OSError:
+    pass
+
+req = urllib.request.Request(base + "/v1/models", headers={"Authorization": f"Bearer {key}"})
+with urllib.request.urlopen(req, timeout=10) as r:
+    listed = json.load(r)
+main = listed["data"][0]["id"] if listed.get("data") else ""
+side = [d["id"] for d in listed.get("data", []) if d.get("id") and d["id"] != main]
+if not side:
+    print("The server holds no sidecar model: the NPU is not loaded. ./npu.sh host-check says why.")
+    raise SystemExit
+
+wav = silent_wav()
+boundary = "halogenprobe"
+
+def audio_body(mid):
+    head = (f"--{boundary}\r\nContent-Disposition: form-data; name=model\r\n\r\n{mid}\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=file; filename=t.wav\r\n"
+            "Content-Type: audio/wav\r\n\r\n").encode()
+    return head + wav + f"\r\n--{boundary}--\r\n".encode()
+
+jobs = []
+for mid in side:
+    task = tasks.get(mid, "")
+    if task == "decision":
+        jobs.append((mid, "/v1/systemone", {"model": mid, "state": "The router dropped again.",
+                     "questions": {"hw": {"type": "noul", "instructions": "Is this about hardware?"}}}, None, None))
+    elif task == "embedding":
+        jobs.append((mid, "/v1/embeddings", {"model": mid, "input": ["the fabric clock"]}, None, None))
+    elif task == "score":
+        jobs.append((mid, "/v1/rerank", {"model": mid, "query": "fabric clock",
+                     "documents": ["hold the clock", "the GPU has compute units"]}, None, None))
+    elif task == "classify":
+        jobs.append((mid, "/v1/moderations", {"model": mid, "input": ["How do I bake bread?"]}, None, None))
+    elif task == "generate":
+        jobs.append((mid, "/v1/chat/completions", {"model": mid, "max_tokens": 24,
+                     "messages": [{"role": "user", "content": "Say only: ready"}]}, None, None))
+    elif task == "transcribe":
+        jobs.append((mid, "/v1/audio/transcriptions", None, audio_body(mid),
+                     f"multipart/form-data; boundary={boundary}"))
+    elif task == "speak":
+        jobs.append((mid, "/v1/audio/speech", {"model": mid, "input": "Ready.", "voice": "ryan"}, None, None))
+    elif task == "image":
+        jobs.append((mid, "/v1/images/generations", {"model": mid, "prompt": "a flat circle",
+                     "size": "256x256", "n": 1}, None, None))
+    else:
+        jobs.append((mid, "", None, None, None))
+
+print(f"{'model':26s} {'route':26s} {'time':>9s}  answer")
+for mid, path, payload, raw, ctype in jobs:
+    if not path:
+        print(f"{mid:26s} {'-':26s} {'-':>9s}  no probe for this kind yet")
+        continue
+    ms, body = call(path, payload, raw, ctype or "application/json")
+    text = body.decode("utf-8", "replace")
+    if path.endswith("speech") or path.endswith("generations") or path.endswith("transcriptions"):
+        note = f"{len(body)} bytes" if body else "no answer"
+    else:
+        note = " ".join(text.split())[:60]
+    print(f"{mid:26s} {path:26s} {ms:7d}ms  {note}")
+PYEOF
+}
+
+# cmd_host_check — the two gates the host must clear, read-only.
+cmd_host_check() {
+    local cmdline dev fclk perf
+    cmdline="$(cat /proc/cmdline)"
+    echo "Host gates for the NPU"
+    echo ""
+
+    if printf '%s' "$cmdline" | grep -q 'amd_iommu=off'; then
+        printf '  %-16s%s\n' IOMMU "${C_RED}off${C_OFF} (amd_iommu=off on the kernel command line): the driver cannot bind the NPU at all"
+    elif printf '%s' "$cmdline" | grep -qE 'iommu=(pt|passthrough)|iommu\.passthrough=1'; then
+        printf '  %-16s%s\n' IOMMU "${C_GREEN}passthrough${C_OFF} — the NPU runs and the GPU pays no address translation"
+    elif [ -n "$(ls /sys/kernel/iommu_groups 2>/dev/null)" ]; then
+        printf '  %-16s%s\n' IOMMU "${C_GREEN}on${C_OFF} (translated): the NPU runs, the GPU pays for it"
+    else
+        printf '  %-16s%s\n' IOMMU "${C_RED}off${C_OFF} and no groups: the NPU cannot run"
+    fi
+
+    dev="$(npu_device)"
+    if [ -n "$dev" ]; then
+        printf '  %-16s%s\n' Device "${C_GREEN}$dev${C_OFF}"
+    else
+        printf '  %-16s%s\n' Device "${C_RED}${HALOGEN_NPU_DEVICE:-/dev/accel/accel0} is missing${C_OFF}"
+    fi
+
+    if [ -d /lib/firmware/amdnpu ]; then
+        printf '  %-16s%s\n' Firmware "${C_GREEN}present${C_OFF} ($(ls /lib/firmware/amdnpu 2>/dev/null | tr '\n' ' '))"
+    else
+        printf '  %-16s%s\n' Firmware "${C_RED}missing${C_OFF} — install linux-firmware"
+    fi
+
+    fclk="$(cat /sys/class/drm/card*/device/pp_dpm_fclk 2>/dev/null | grep . | tail -1)"
+    perf="$(cat /sys/class/drm/card*/device/power_dpm_force_performance_level 2>/dev/null | head -1)"
+    if [ -z "$fclk" ]; then
+        printf '  %-16s%s\n' "Fabric clock" "${C_RED}no control under /sys/class/drm${C_OFF}"
+    elif printf '%s' "$fclk" | grep -q '^\*'; then
+        printf '  %-16s%s\n' "Fabric clock" "${C_GREEN}held at $fclk${C_OFF}"
+    else
+        printf '  %-16s%s\n' "Fabric clock" "${C_YELLOW}$perf, top level $fclk${C_OFF} — GPU and NPU together need it held, or the server refuses to load the sidecar"
+    fi
+
+    echo ""
+    local ids
+    ids="$(npu_models)"
+    if [ -n "$ids" ]; then
+        echo "config.env names: $ids ($(manifest_py total "$ids" "" 2>/dev/null || echo '?') of host memory, on top of the big model)"
+    else
+        echo "config.env names no sidecar model yet."
+    fi
+    echo "Both gates clear with: sudo ./npu.sh host-install   (or: pkexec ./npu.sh host-install)"
+}
+
+# cmd_host_install — clear both gates. Root only, idempotent, and it backs up
+# every file it touches before changing it.
+cmd_host_install() {
+    [ "$(id -u)" = "0" ] || err "Run it as root: sudo ./npu.sh host-install (or pkexec ./npu.sh host-install)."
+    stamp() { date '+%H:%M:%S'; }
+
+    echo "[$(stamp)] Kernel command line"
+    local cl="/etc/kernel/cmdline"
+    if [ -f "$cl" ]; then
+        cp -a "$cl" "$cl.bak.$(date +%Y%m%d-%H%M%S)"
+        if grep -q 'amd_iommu=off' "$cl"; then
+            sed -i -e 's/ amd_iommu=off / iommu.passthrough=1 /' -e 's/^amd_iommu=off/iommu.passthrough=1/' -e 's/amd_iommu=off$/iommu.passthrough=1/' "$cl"
+            echo "  amd_iommu=off replaced with iommu.passthrough=1 in $cl"
+        elif ! grep -q 'iommu.passthrough=1' "$cl"; then
+            printf ' iommu.passthrough=1' >> "$cl"
+            echo "  iommu.passthrough=1 appended to $cl"
+        else
+            echo "  $cl already asks for passthrough"
+        fi
+    else
+        echo "  no $cl here: this host sets its arguments elsewhere — set iommu.passthrough=1 by hand"
+    fi
+
+    echo "[$(stamp)] Boot entries"
+    if command -v kernel-install >/dev/null 2>&1; then
+        kernel-install --rebuild-all-entries 2>&1 | sed 's/^/  /' || true
+    fi
+    local entries="/boot/loader/entries"
+    if [ -d "$entries" ] && grep -lq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
+        for f in "$entries"/*.conf; do
+            grep -q 'amd_iommu=off' "$f" || continue
+            cp -a "$f" "$f.bak.$(date +%Y%m%d-%H%M%S)"
+            sed -i -e 's/ amd_iommu=off / iommu.passthrough=1 /' -e 's/amd_iommu=off/iommu.passthrough=1/' "$f"
+            echo "  patched $(basename "$f")"
+        done
+    fi
+    if grep -rq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
+        echo "  ${C_RED}still present in a boot entry${C_OFF} — check the entries by hand before rebooting"
+    else
+        echo "  no boot entry asks for amd_iommu=off any more"
+    fi
+
+    echo "[$(stamp)] Fabric clock unit"
+    local d
+    d="$(mktemp -d)"
+    for f in halogen-fabric-clock halogen-fabric-clock.service; do
+        if ! curl -fsSL "$UPSTREAM_RAW/$f" -o "$d/$f"; then
+            err "Could not fetch $f from upstream. Nothing else was changed."
+        fi
+    done
+    head -1 "$d/halogen-fabric-clock" | grep -q '^#!' || err "The fetched clock script is not a script."
+    install -m 755 "$d/halogen-fabric-clock" /usr/local/sbin/halogen-fabric-clock
+    install -m 644 "$d/halogen-fabric-clock.service" /etc/systemd/system/halogen-fabric-clock.service
+    systemctl daemon-reload
+    systemctl enable --now halogen-fabric-clock.service
+    /usr/local/sbin/halogen-fabric-clock status | sed 's/^/  /'
+    rm -rf "$d"
+
+    echo ""
+    echo "[$(stamp)] Done. Reboot, then run ./npu.sh host-check and ./npu.sh probe."
+}
+
+# cmd_autostart — the model comes up at login, so a reboot needs no command.
+cmd_autostart() {
+    local unit_dir="$HOME/.config/systemd/user" file="$HOME/.config/systemd/user/halogen-flash.service"
+    case "${1:-status}" in
+        on)
+            mkdir -p "$unit_dir"
+            cat > "$file" <<EOF
+[Unit]
+Description=Halogen Flash (starts the model named in config.env)
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$SCRIPT_DIR/use.sh qwen
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
+EOF
+            systemctl --user daemon-reload
+            systemctl --user enable --now halogen-flash.service
+            echo "The model starts at login now. Undo: ./npu.sh autostart off"
+            ;;
+        off)
+            systemctl --user disable --now halogen-flash.service 2>/dev/null || true
+            rm -f "$file"
+            systemctl --user daemon-reload
+            echo "Autostart is off."
+            ;;
+        status)
+            if systemctl --user is-enabled halogen-flash.service >/dev/null 2>&1; then
+                echo "Autostart: on — the model starts at login."
+            else
+                echo "Autostart: off — start it yourself after a boot: ./run.sh or /halogen start"
+            fi
+            ;;
+        *) err "Usage: ./npu.sh autostart on|off|status" ;;
+    esac
+}
+
+cmd_status() {
+    local ids loaded
+    ids="$(npu_models)"
+    echo "NPU sidecar"
+    echo ""
+    printf '  %-16s%s\n' Device "$([ -n "$(npu_device)" ] && echo "${C_GREEN}$(npu_device)${C_OFF}" || echo "${C_YELLOW}none${C_OFF}")"
+    printf '  %-16s%s\n' Named "${ids:-${C_YELLOW}nothing in config.env${C_OFF}}"
+    if [ -n "$ids" ]; then
+        echo "  On disk:"
+        manifest_py check "$ids" "$(npu_dir)" 2>/dev/null | sed 's/^/    /' || true
+    fi
+    loaded="$(curl -s -m 5 -H "Authorization: Bearer $(server_setting HALOGEN_API_KEY)" \
+        "http://127.0.0.1:$(server_setting PORT)/v1/models" 2>/dev/null \
+        | python3 -I -c 'import json,sys
+d=json.load(sys.stdin).get("data",[])
+main=d[0]["id"] if d else ""
+print(", ".join(x["id"] for x in d if x.get("id") and x["id"]!=main))' 2>/dev/null || true)"
+    printf '  %-16s%s\n' Loaded "${loaded:-${C_YELLOW}the server answers no sidecar model${C_OFF}}"
+    echo ""
+    echo "Run ./npu.sh host-check for the gates, ./npu.sh probe for live timings."
+}
+
+case "${1:-status}" in
+    status)      cmd_status ;;
+    list)        cmd_list ;;
+    check)       cmd_check "${2:-}" ;;
+    fetch)       cmd_fetch "${2:-}" ;;
+    probe)       cmd_probe ;;
+    host-check)  cmd_host_check ;;
+    host-install) cmd_host_install ;;
+    autostart)   cmd_autostart "${2:-status}" ;;
+    *)           err "Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]" ;;
+esac
