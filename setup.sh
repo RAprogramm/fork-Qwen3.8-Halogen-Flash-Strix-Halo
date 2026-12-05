@@ -946,6 +946,19 @@ fi
 CONFIG_WRITTEN=true
 echo ""
 
+# ── Commit checks ────────────────────────────────────────────────────────────
+# The repo carries its commit hook in .githooks, and git needs one line to look
+# there. Setup writes it so a fresh clone is guarded from its first commit; a
+# choice the user already made is left as it is.
+if [[ -n "$(git -C "$SCRIPT_DIR" rev-parse --git-dir 2>/dev/null)" ]]; then
+    if [[ -z "$(git -C "$SCRIPT_DIR" config --get core.hooksPath 2>/dev/null)" ]]; then
+        git -C "$SCRIPT_DIR" config core.hooksPath .githooks
+        ok "Commit checks are on: every commit runs ./check.sh"
+    else
+        ok "Commit checks: core.hooksPath already set to $(git -C "$SCRIPT_DIR" config --get core.hooksPath)"
+    fi
+fi
+
 # ── Fetch phase: image, weights, vision sidecar ──────────────────────────────
 info "=== Fetch phase: container image ==="
 if podman image exists "$DEFAULT_IMAGE" 2>/dev/null; then

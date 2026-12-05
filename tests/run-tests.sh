@@ -54,6 +54,16 @@ for f in "$ROOT"/*.sh "$ROOT/lib/common.sh" "$ROOT/.claude/hooks/hfs-gate.sh" "$
     check_rc "bash -n ${f#"$ROOT"/}" 0 bash -n "$f"
 done
 
+echo "== one source of checks"
+[ -x "$ROOT/check.sh" ] && ok "check.sh is here and runnable" || bad "check.sh is missing or not executable"
+[ -x "$ROOT/.githooks/pre-commit" ] && ok "the commit hook is runnable" || bad "the commit hook is not executable"
+grep -q 'check\.sh' "$ROOT/.githooks/pre-commit" \
+    && ok "the commit hook runs check.sh" || bad "the commit hook runs something else"
+grep -q 'check\.sh' "$ROOT/.github/workflows/ci.yml" \
+    && ok "CI runs the same script" || bad "CI keeps its own list of checks"
+grep -q 'shellcheck -S\|run-tests' "$ROOT/.github/workflows/ci.yml" \
+    && bad "CI still runs a check of its own" || ok "CI runs no check outside that script"
+
 echo "== registry (single source of truth)"
 if [ "${#MODEL_KEYS[@]}" -ge 1 ]; then
     ok "MODEL_KEYS lists ${#MODEL_KEYS[@]} models"

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# pre-commit — No commit without the repo's own checks.
+#
+# The hook lives in the repo so it is shared, and git is told where to find it
+# once per clone: git config core.hooksPath .githooks   (./setup.sh does this
+# when the folder is a git repository). It runs the same script CI runs, so a
+# commit that fails here fails there for the same reason, and there is no
+# second list of checks to keep in step.
+set -uo pipefail
+
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/check.sh"

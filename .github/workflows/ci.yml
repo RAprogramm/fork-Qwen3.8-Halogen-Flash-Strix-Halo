@@ -32,9 +32,6 @@ jobs:
           sudo install git-cliff-2.14.2/git-cliff /usr/local/bin/
           rm -rf gc.tar.gz git-cliff-2.14.2
 
-      - name: Shellcheck
-        run: shellcheck -S warning *.sh lib/*.sh .claude/hooks/*.sh
-
       - name: Provide a test config
         run: |
           # config.env is machine-local and gitignored; the suite needs one to
@@ -51,11 +48,7 @@ jobs:
           HALOGEN_EXTRA_ENV=HALOGEN_WEB_SEARCH_URL=http://127.0.0.1:8899
           EOF
 
-      - name: Test suite
-        run: ./tests/run-tests.sh
-
-      - name: Changelog matches the history
-        run: |
-          ./changelog.sh
-          git diff --exit-code CHANGELOG.md \
-            || (echo "CHANGELOG.md is stale — run ./changelog.sh and commit."; exit 1)
+      # One script holds the list of checks: the commit hook runs the same one,
+      # so CI adds nothing to it and can only fail for a reason the hook shows.
+      - name: Run every check
+        run: ./check.sh --full

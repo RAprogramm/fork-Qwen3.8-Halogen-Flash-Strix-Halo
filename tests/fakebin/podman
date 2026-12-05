@@ -74,7 +74,7 @@ case "$cmd" in
         done
         ;;
     stop)
-        name="${@: -1}"
+        name="${*: -1}"
         if blocked_by_dependents "$name"; then
             echo "Error: container $name has dependent containers which must be removed before it" >&2
             exit 125
@@ -87,7 +87,7 @@ case "$cmd" in
         echo "$name"
         ;;
     rm)
-        name="${@: -1}"
+        name="${*: -1}"
         if blocked_by_dependents "$name"; then
             echo "Error: container $name has dependent containers which must be removed before it" >&2
             exit 125
