@@ -93,7 +93,7 @@ if search_configured; then
         podman_container_running "$container" && break
         sleep 1
     done
-    "$SCRIPT_DIR/search.sh" start || true
+    "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
 fi
 
 echo "Starting ${TARGET}... waiting for it to answer (a cold start reads the model first, a few minutes)."
