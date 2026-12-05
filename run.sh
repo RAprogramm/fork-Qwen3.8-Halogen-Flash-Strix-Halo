@@ -7,6 +7,8 @@
 #              (Qwen3.8-Flash-Next) runs when no model is named
 #   --log      also save everything the engine prints to logs/run-<timestamp>.log
 #   --lowvram  use the 8-bit KV cache for this start, whatever model is configured
+#
+# A bare start while the main model already runs shows its status instead.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -246,6 +248,12 @@ if (( WEIGHTS_RC != 0 )); then
     echo ""
 fi
 
+# The main model already answering makes a bare start a question, not a
+# restart: the status is the useful answer, and ./stop.sh is what takes it down.
+if podman_container_running "$CONTAINER_NAME"; then
+    exec "$SCRIPT_DIR/status.sh"
+fi
+
 # The container name must be free: podman refuses a --rm run whose name is
 # already taken, stopped or running.
 if podman_container_exists "$CONTAINER_NAME"; then
@@ -258,7 +266,9 @@ fi
 CMD=(podman run --rm --name "$CONTAINER_NAME")
 CMD+=(--device /dev/kfd --device /dev/dri)
 CMD+=(--group-add keep-groups)
+CMD+=(--security-opt seccomp=unconfined)
 CMD+=(--ipc=host)
+CMD+=(--ulimit memlock=-1:-1)
 CMD+=("${PUBLISH[@]}")
 CMD+=(-e "HALOGEN_DOWNLOAD=$DOWNLOAD_REPO")
 CMD+=(-v "$MODELS_DIR:/models")
@@ -414,6 +424,14 @@ echo ""
 echo "============================================"
 echo ""
 
+# The search service borrows the model's network namespace. If the model exits
+# or run.sh is interrupted, leave no stale search container behind: a leftover
+# search keeps pasta/netns alive and can block the next start on the same port.
+cleanup() {
+    search_down >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
 # Run in foreground. With --log, everything the engine prints is also kept in
 # a file — the whole story for anyone debugging a bad start.
 if [[ "$LOG" == "true" ]]; then
@@ -427,4 +445,6 @@ if [[ "$LOG" == "true" ]]; then
     exit "$status"
 fi
 
-exec "${CMD[@]}"
+status=0
+"${CMD[@]}" || status=$?
+exit "$status"
