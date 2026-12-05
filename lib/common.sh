@@ -125,6 +125,105 @@ host_memory_gib() {
     awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' /proc/meminfo 2>/dev/null
 }
 
+# served_sidecars — the models the running server holds on the NPU, one id per
+# line, in the order the server lists them. The server answers /v1/models with
+# every model it serves and names the big one on /health, so anything else is a
+# sidecar. A model config.env names is a sidecar whatever /health says: with no
+# checkpoint loaded the big slot is empty, and /health then calls one of the
+# small models the main one. Prints nothing and returns 1 when no server
+# answers, so a caller can say so instead of printing an empty line.
+served_sidecars() {
+    local port key models health
+    port="$(server_setting PORT)"
+    key="$(server_setting HALOGEN_API_KEY)"
+    [ -n "$port" ] || return 1
+    models="$(curl -s -m 5 -H "Authorization: Bearer ${key:-none}" \
+        "http://127.0.0.1:${port}/v1/models" 2>/dev/null)" || return 1
+    [ -n "$models" ] || return 1
+    health="$(curl -s -m 5 -H "Authorization: Bearer ${key:-none}" \
+        "http://127.0.0.1:${port}/health" 2>/dev/null || true)"
+    HFS_MODELS="$models" HFS_HEALTH="$health" HFS_NAMED="$(npu_models)" python3 -I - <<'PY' || return 1
+import json, os
+named = {i.strip() for i in os.environ["HFS_NAMED"].split(",") if i.strip()}
+def field(blob, name):
+    try:
+        return json.loads(blob).get(name) or ""
+    except Exception:
+        return ""
+main = field(os.environ["HFS_HEALTH"], "model")
+try:
+    ids = [d.get("id", "") for d in json.loads(os.environ["HFS_MODELS"]).get("data", [])]
+except Exception:
+    raise SystemExit(1)
+for i in ids:
+    if i and (i != main or i in named):
+        print(i)
+PY
+}
+
+# served_sidecars_line — served_sidecars as one comma-separated line, empty
+# when nothing answers. Report scripts print this and add their own words.
+served_sidecars_line() {
+    local list
+    list="$(served_sidecars | paste -sd, - | sed 's/,/, /g')" || list=""
+    printf '%s' "$list"
+}
+
+# HFS_LOG_DIR — where the engine's start logs live. Machine level, like the
+# config fallback: a plugin update replaces the script folder, and the log that
+# explains a failed start has to outlive it.
+HFS_LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/halogen-flash/logs"
+
+# plugin_gate_record — one enabled Halogen Flash plugin as "<id>\t<gate>", its
+# id and the gate script its copy holds. Empty and non-zero when no plugin is
+# installed or none is enabled. Claude Code's own two records answer this, read
+# as data and never executed. A plugin copy is the snapshot the marketplace last
+# served, so it can be older than these scripts; every caller that has to know
+# which copy answers reads it through here.
+plugin_gate_record() {
+    python3 - "$HOME/.claude/settings.json" "$HOME/.claude/plugins/installed_plugins.json" <<'PY'
+import json, os, sys
+def load(path):
+    try:
+        with open(path) as handle:
+            return json.load(handle)
+    except Exception:
+        sys.exit(1)
+enabled = load(sys.argv[1]).get("enabledPlugins") or {}
+installed = load(sys.argv[2]).get("plugins") or {}
+for name, entries in installed.items():
+    if not name.startswith("halogen@") or not enabled.get(name):
+        continue
+    for entry in entries or []:
+        gate = os.path.join(entry.get("installPath", ""), ".claude", "hooks", "hfs-gate.sh")
+        if os.access(gate, os.X_OK):
+            print(f"{name}\t{gate}")
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# plugin_gate_copy — the gate script of that copy, on its own.
+plugin_gate_copy() {
+    plugin_gate_record | cut -f2
+}
+
+# plugin_gate_id — the plugin's own name, the way "claude plugin update" takes
+# it, on its own.
+plugin_gate_id() {
+    plugin_gate_record | cut -f1
+}
+
+# plugin_copy_is_old — an enabled plugin's copy of the gate is here and predates
+# the rule that leaves a repo prompt to the repo, so it answers every prompt it
+# is given. The marker line is how a copy says it knows that rule.
+plugin_copy_is_old() {
+    local copy
+    copy="$(plugin_gate_copy)" || return 1
+    [ -n "$copy" ] || return 1
+    ! grep -q 'gate-defers-inside-repo' "$copy"
+}
+
 # HFS_SEARCH_MIN_VERSION — the first Halogen Flash release that answers
 # searches at all (its release notes call it "opt-in web search"). Older
 # releases don't know the feature, so search.sh stays quiet about it there.
@@ -567,6 +666,13 @@ running_model_key() {
         unset -n hfs_candidate
     done
     return 1
+}
+
+# server_running — a model from the registry runs right now, in either shape:
+# with a checkpoint loaded or with the small models alone. Scripts that ask
+# "is the server up" use this instead of one container name of their own.
+server_running() {
+    running_model_key >/dev/null
 }
 
 # normalize_image <value>

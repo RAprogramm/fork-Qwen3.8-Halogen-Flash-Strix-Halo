@@ -71,6 +71,11 @@ for key in "${MODEL_KEYS[@]}"; do
     unset -n c l i
 done
 is_model_key nosuchmodel && bad "an invented key was accepted" || ok "an invented key is rejected"
+spelled="$(grep -ln '"halogen-flash"\|halogen-inkling' "$ROOT"/*.sh | tr '\n' ' ')"
+[ -z "$spelled" ] && ok "no script outside the registry spells a container name" \
+    || bad "container names spelled outside the registry: $spelled"
+grep -q 'CONTAINER_NAME=' "$ROOT/refresh.sh" \
+    && bad "refresh.sh names a container of its own" || ok "refresh.sh asks the registry what runs"
 
 echo "== config reading"
 if [ -f "$ROOT/config.env" ]; then
@@ -102,15 +107,23 @@ check_rc "delete.sh without a name exits 1" 1 "$ROOT/delete.sh"
 check "delete.sh rejects an unknown model" "Usage:" "$ROOT/delete.sh" nosuchmodel
 
 echo "== gate (answers without a model)"
-gate_out=$(printf '{"prompt":"hello there"}' | "$ROOT/.claude/hooks/hfs-gate.sh")
+# gate_prompt <prompt> — the gate's answer for one prompt. Claude Code's own
+# records stay out of the way: the sandbox home holds no plugin install, so the
+# copy under test is the one that answers.
+GATE_HOME="$SANDBOX/gatehome"
+mkdir -p "$GATE_HOME"
+gate_prompt() {
+    printf '{"prompt":"%s"}' "$1" | HOME="$GATE_HOME" "$ROOT/.claude/hooks/hfs-gate.sh"
+}
+gate_out=$(gate_prompt "hello there")
 [ -z "$gate_out" ] && ok "an ordinary prompt passes through" || bad "ordinary prompt was blocked: $gate_out"
-check "gate help lists the commands" "Commands:" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-help_gate_out=$(bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
+check "gate help lists the commands" "Commands:" gate_prompt "/halogen help"
+help_gate_out=$(gate_prompt "/halogen help")
 for key in "${MODEL_KEYS[@]}"; do
     printf '%s' "$help_gate_out" | grep -q "$key" && ok "gate help names the model key $key" || bad "gate help omits $key"
 done
-check "gate help offers restart" "/halogen:restart" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-check "gate help shows argument levels" "[confirm]" bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
+check "gate help offers restart" "/halogen:restart" gate_prompt "/halogen help"
+check "gate help shows argument levels" "[confirm]" gate_prompt "/halogen help"
 
 echo "== help generator"
 help_out="$("$ROOT/help.sh")"
@@ -122,22 +135,55 @@ done
 [ -z "$missing" ] && ok "help lists every command file" || bad "help is missing:$missing"
 check "help shows aliases" "(reload)" "$ROOT/help.sh"
 check "help shows argument hints" "[confirm]" "$ROOT/help.sh"
-check "gate rejects an unknown command" "Unknown command" bash -c "printf '{\"prompt\":\"/halogen nosuch\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-check "gate passes a wildcard as a plain name" "Unknown model" bash -c "printf '{\"prompt\":\"/halogen use *\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-check "the namespaced status form works" "Halogen Flash" bash -c "printf '{\"prompt\":\"/halogen:status\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-colon_out=$(bash -c "printf '{\"prompt\":\"/halogen:help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
-space_out=$(bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
+check "gate rejects an unknown command" "Unknown command" gate_prompt "/halogen nosuch"
+check "gate passes a wildcard as a plain name" "Unknown model" gate_prompt "/halogen use *"
+check "the namespaced status form works" "Halogen Flash" gate_prompt "/halogen:status"
+colon_out=$(gate_prompt "/halogen:help")
+space_out=$(gate_prompt "/halogen help")
 [ "$colon_out" = "$space_out" ] && ok "colon and space forms answer identically" || bad "colon and space forms differ"
-hfs_out=$(printf '{"prompt":"hfs help"}' | "$ROOT/.claude/hooks/hfs-gate.sh")
+hfs_out=$(gate_prompt "hfs help")
 [ -z "$hfs_out" ] && ok "hfs is no longer intercepted" || bad "hfs still intercepted a prompt"
-check "the doubled legacy form is rejected" "Unknown command" bash -c "printf '{\"prompt\":\"/halogen:halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-ts_spaced=$(bash -c "printf '{\"prompt\":\"/halogen help \"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
-ts_plain=$(bash -c "printf '{\"prompt\":\"/halogen help\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
+check "the doubled legacy form is rejected" "Unknown command" gate_prompt "/halogen:halogen help"
+ts_spaced=$(gate_prompt "/halogen help ")
+ts_plain=$(gate_prompt "/halogen help")
 [ "$ts_spaced" = "$ts_plain" ] && ok "a trailing space does not break a command" || bad "a trailing space changed the answer"
-stale_out=$(HALOGEN_REPO_DIR="$SANDBOX/does-not-exist" bash -c "printf '{\"prompt\":\"/halogen status\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
+stale_out=$(HALOGEN_REPO_DIR="$SANDBOX/does-not-exist" HOME="$GATE_HOME" bash -c "printf '{\"prompt\":\"/halogen status\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'")
 printf '%s' "$stale_out" | grep -qF "folder is missing" && ok "a stale repo pointer is reported, not crashed on" || { bad "stale repo pointer crashed silently"; printf '%s\n' "$stale_out" | sed 's/^/       | /'; }
-check "a word starting like use is rejected" "Unknown command" bash -c "printf '{\"prompt\":\"/halogen used\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
-check "a word starting like delete is rejected" "Unknown command" bash -c "printf '{\"prompt\":\"/halogen deleteX qwen\"}' | '$ROOT/.claude/hooks/hfs-gate.sh'"
+check "a word starting like use is rejected" "Unknown command" gate_prompt "/halogen used"
+check "a word starting like delete is rejected" "Unknown command" gate_prompt "/halogen deleteX qwen"
+
+echo "== gate (one answer for one prompt)"
+# Two copies of the gate can be registered for one prompt: this folder's own
+# settings and an installed plugin. Exactly one may answer. The sandbox holds a
+# plugin install whose copy of the gate is old (no marker) and one that is new.
+mkdir -p "$SANDBOX/oldgate/.claude/hooks" "$SANDBOX/newgate/.claude/hooks"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/oldgate/.claude/hooks/hfs-gate.sh"
+cp "$ROOT/.claude/hooks/hfs-gate.sh" "$SANDBOX/newgate/.claude/hooks/hfs-gate.sh"
+chmod +x "$SANDBOX/oldgate/.claude/hooks/hfs-gate.sh"
+mkdir -p "$GATE_HOME/.claude/plugins"
+printf '{"enabledPlugins":{"halogen@ra":true}}\n' > "$GATE_HOME/.claude/settings.json"
+write_plugin_record() {
+    printf '{"plugins":{"halogen@ra":[{"installPath":"%s"}]}}\n' "$1" \
+        > "$GATE_HOME/.claude/plugins/installed_plugins.json"
+}
+write_plugin_record "$SANDBOX/oldgate"
+old_copy=$(gate_prompt "/halogen help")
+[ -z "$old_copy" ] && ok "the repo copy leaves the prompt to an older plugin copy" \
+    || bad "both copies answer while the plugin copy is old"
+write_plugin_record "$SANDBOX/newgate"
+new_copy=$(gate_prompt "/halogen help")
+printf '%s' "$new_copy" | grep -qF "Commands:" \
+    && ok "the repo copy answers once the plugin copy defers" \
+    || { bad "nobody answered once the plugin copy defers"; printf '%s\n' "$new_copy" | sed 's/^/       | /'; }
+new_copy_out=$(printf '{"prompt":"/halogen help","cwd":"%s"}' "$ROOT" \
+    | HOME="$GATE_HOME" CLAUDE_PLUGIN_ROOT="$SANDBOX/newgate" "$ROOT/.claude/hooks/hfs-gate.sh")
+[ -z "$new_copy_out" ] && ok "a plugin copy with the marker leaves a repo prompt to the repo" \
+    || bad "the plugin copy answered a prompt the repo was to answer"
+else_home=$(printf '{"prompt":"/halogen help","cwd":"/tmp"}' \
+    | HOME="$GATE_HOME" CLAUDE_PLUGIN_ROOT="$SANDBOX/newgate" "$ROOT/.claude/hooks/hfs-gate.sh")
+printf '%s' "$else_home" | grep -qF "Commands:" \
+    && ok "the plugin copy answers outside the repo folder" \
+    || bad "the plugin copy left a prompt from another folder to nobody"
 
 echo "== search service"
 [ -n "$HFS_SEARCH_CONTAINER" ] && ok "search service has a name" || bad "search service name is empty"
@@ -167,7 +213,13 @@ export FAKE_PODMAN_LOG="$SANDBOX/log"
 # level; the lifecycle tests get a sandbox home so nothing lands in the
 # real one. The models folder is there too for runs without a config.env.
 mkdir -p "$SANDBOX/lifehome/models/halogen-models"
-fakes() { env PATH="$FAKEBIN:$PATH" "$@"; }
+# fakes <command> — the command with the stand-in podman and curl first on its
+# path, and with the state and cache folders inside the sandbox: a start log or
+# a manifest copy belongs to the test, not to the machine.
+fakes() {
+    env PATH="$FAKEBIN:$PATH" XDG_STATE_HOME="$SANDBOX/lifehome/.local/state" \
+        XDG_CACHE_HOME="$SANDBOX/lifehome/.cache" "$@"
+}
 fake_reset() { : > "$FAKE_PODMAN_STATE"; : > "$FAKE_PODMAN_LOG"; }
 fake_state() { printf '%s\n' "$@" > "$FAKE_PODMAN_STATE"; }
 
@@ -200,6 +252,27 @@ fake_reset; fake_state "halogen-flash running rm alone" "halogen-search running 
 check "a bare start fills the empty slot" "runs without a checkpoint" \
     fakes env HOME="$SANDBOX/lifehome" "$REPO/run.sh"
 
+fake_reset; fake_state "halogen-flash running rm alone" "halogen-search running -"
+check "use fills the empty slot instead of calling it already running" \
+    "runs without a checkpoint" \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=60 "$REPO/use.sh" qwen
+sleep 2
+grep -q '^halogen-flash running rm' "$FAKE_PODMAN_STATE" \
+    && ok "the model took the port the small models held" || bad "the model never took the port"
+
+fake_reset; fake_state "halogen-flash running rm alone"
+check "status lists every small model, not the one /health calls main" \
+    "qwen3-asr-0.6b" \
+    fakes env FAKE_MODELS="decider-0.8b,qwen3-asr-0.6b" FAKE_HEALTH="decider-0.8b" "$REPO/status.sh"
+
+fake_reset; fake_state "halogen-flash running"
+check "gate serve reaches the serve command" "Run ./stop.sh first" \
+    fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null bash -c \
+    "printf '{\"prompt\":\"/halogen serve\"}' | '$REPO/.claude/hooks/hfs-gate.sh'"
+
+fake_reset
+check "switch.sh hands the work to use.sh" "Unknown model" fakes "$REPO/switch.sh" nosuchmodel
+
 fake_reset; fake_state "halogen-flash running rm" "halogen-search running -"
 check "use --force restarts the same model" "Live:" fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=60 "$REPO/use.sh" qwen --force
 sleep 2
@@ -210,9 +283,15 @@ grep -q '^halogen-search running' "$FAKE_PODMAN_STATE" \
 
 fake_reset
 check "use gives up when the model never answers" "did not answer" \
-    fakes env READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
 check_rc "use timeout exits 1" 1 \
-    fakes env READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 "$REPO/use.sh" qwen --force
+check "a start that dies names the log its reason is in" "stopped before answering" \
+    fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=2 FAKE_CURL_FAIL=1 \
+    FAKE_PODMAN_NO_RUN=1 "$REPO/use.sh" qwen --force
+ls "$SANDBOX/lifehome/.local/state/halogen-flash/logs"/start-*.log >/dev/null 2>&1 \
+    && ok "a detached start keeps its output where it can be read" \
+    || bad "the detached start wrote no log"
 
 echo "== search settings survive a plugin update"
 SEARCH_HOME="$SANDBOX/searchhome"
@@ -298,6 +377,11 @@ check "a named sidecar with no device is skipped, not fatal" "starting without t
     fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE="$SANDBOX/no-such-node" "$NPU_REPO/run.sh"
 grep -qF "$SANDBOX/no-such-node" "$FAKE_PODMAN_LOG" \
     && bad "the missing device was still passed" || ok "the missing device is left out"
+
+fake_reset; fake_state "halogen-flash running rm alone"
+check "npu status lists every model served alone" "qwen3-asr-0.6b" \
+    fakes env HOME="$SANDBOX/lifehome" FAKE_MODELS="decider-0.8b,qwen3-asr-0.6b" \
+    FAKE_HEALTH="decider-0.8b" "$NPU_REPO/npu.sh" status
 
 fake_reset; fake_state "halogen-flash running rm"
 check "use on the running model changes nothing" "already running" fakes "$REPO/use.sh" qwen
@@ -398,6 +482,12 @@ echo "== read-only reports"
 check "status.sh reports the server" "Halogen Flash" "$ROOT/status.sh"
 check "installed.sh lists models" "models on this machine" "$ROOT/installed.sh"
 check "init.sh runs the setup check" "setup check" env CLAUDE_SETTINGS="$SANDBOX/settings-check.json" "$ROOT/init.sh"
+write_plugin_record "$SANDBOX/oldgate"
+check "init names the plugin update when its copy is old" "older than this folder" \
+    env CLAUDE_SETTINGS="$SANDBOX/settings-old.json" HOME="$GATE_HOME" "$ROOT/init.sh"
+write_plugin_record "$SANDBOX/newgate"
+check "init says the plugin's copy is current" "copy of these commands is current" \
+    env CLAUDE_SETTINGS="$SANDBOX/settings-new.json" HOME="$GATE_HOME" "$ROOT/init.sh"
 
 echo "== changelog generator (its own throwaway history)"
 command -v git-cliff >/dev/null || { ok "git-cliff not installed here, skipping"; }

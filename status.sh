@@ -26,7 +26,14 @@ fi
 if [ -n "$name" ] && server_serves_alone "$name"; then
     echo "${C_BOLD}Halogen Flash${C_OFF} — ${C_YELLOW}the NPU models alone${C_OFF} ($(podman ps --format '{{.Status}}' --filter "name=^${name}$"))"
     printf '  %-12s%s\n' Version "port $PORT · no big checkpoint loaded"
-    printf '  %-12s%s\n' 'NPU side' "$(npu_models)"
+    # What the server actually holds, not what config.env asked for: a model
+    # that failed to load is missing here, and that is the point of saying it.
+    side="$(served_sidecars_line)"
+    if [ -n "$side" ]; then
+        printf '  %-12s%s\n' 'NPU side' "$side"
+    else
+        printf '  %-12s%s\n' 'NPU side' "${C_YELLOW}named in config.env${C_OFF} — the server answers no model list"
+    fi
     echo "Start the big model: ./run.sh"
     exit 0
 fi
@@ -55,9 +62,10 @@ printf '  %-12s%s\n' Version "${C_BOLD}${version:+$version · }port $PORT${C_OFF
 # a server that does not answer simply adds no lines.
 HFS_PORT="$PORT" HFS_KEY="${API_KEY:-}" HFS_C_BOLD="$C_BOLD" HFS_C_GREEN="$C_GREEN" \
 HFS_C_YELLOW="$C_YELLOW" HFS_C_RED="$C_RED" HFS_C_CYAN="$C_CYAN" HFS_C_MAGENTA="$C_MAGENTA" \
-HFS_C_OFF="$C_OFF" python3 - <<'PYEOF' || true
+HFS_C_OFF="$C_OFF" HFS_NAMED="$(npu_models)" python3 - <<'PYEOF' || true
 import json, os, re, urllib.request
 port, key = os.environ["HFS_PORT"], os.environ["HFS_KEY"]
+named = {i.strip() for i in os.environ["HFS_NAMED"].split(",") if i.strip()}
 B, G, Y, R, CY, M, OFF = (os.environ[f"HFS_C_{n}"]
                           for n in ("BOLD", "GREEN", "YELLOW", "RED", "CYAN", "MAGENTA", "OFF"))
 def get(path):
@@ -105,11 +113,12 @@ if kv and pool:
         line("KV cache", c(G, f"{kv} · pool {pool:,} positions"))
 # The NPU sidecar lists itself beside the big model: /v1/models carries every
 # model the server holds, so anything that is not the main one runs on the NPU.
+# A model config.env named counts as a sidecar whatever /health calls it.
 try:
     ids = [d.get("id", "") for d in json.loads(get("/v1/models")).get("data", [])]
 except Exception:
     ids = []
-side = [i for i in ids if i and i != h.get("model")]
+side = [i for i in ids if i and (i != h.get("model") or i in named)]
 if side:
     line("NPU side", c(G, f"{len(side)} loaded · ") + ", ".join(side))
 PYEOF

@@ -59,7 +59,7 @@ selected_ids() {
 manifest_py() {
     manifest > /dev/null
     python3 -I - "$1" "$2" "$3" "$MANIFEST_CACHE" <<'PYEOF'
-import hashlib, os, sys, urllib.request
+import hashlib, math, os, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 mode, ids_arg, target, manifest_path = sys.argv[1:5]
@@ -102,6 +102,22 @@ if mode == "list":
 
 if mode == "total":
     print(gib(sum(total(m) for m in sel)))
+    raise SystemExit
+
+if mode == "need":
+    # Whole GiB the named models pin in host memory: the manifest's own sizes
+    # for the ids the image lists, plus the real size of any folder config.env
+    # names by path. Rounded up, because a start either fits or it does not.
+    pinned = sum(total(m) for m in sel)
+    for m in extra:
+        root = m if os.path.isabs(m) else os.path.join(target or "", m)
+        for dirpath, _, names in os.walk(root):
+            for name in names:
+                try:
+                    pinned += os.path.getsize(os.path.join(dirpath, name))
+                except OSError:
+                    pass
+    print(math.ceil(pinned / 2**30))
     raise SystemExit
 
 bad = []
@@ -428,7 +444,7 @@ cmd_host_install() {
 # start leaves that slot empty, so the machine is useful the moment it boots
 # and the coder model moves in later with ./run.sh.
 cmd_serve() {
-    local ids device port key image dir pair name pinned free
+    local ids device port key image dir pair name pinned free log_file
     ids="$(npu_models)"
     [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
     device="$(npu_device)"
@@ -451,10 +467,13 @@ cmd_serve() {
 
     # The small models pin their files in host memory, and pinned memory is
     # never swapped, so the start is measured against what the host can give.
-    pinned="$(du -sg "$(npu_dir)" 2>/dev/null | cut -f1)"
+    # The manifest carries the size of every model config.env names; the
+    # folder's own size stands in when the manifest cannot be read.
+    pinned="$(manifest_py need "$ids" "$(npu_dir)" 2>/dev/null | tr -cd '0-9')"
+    [ -n "$pinned" ] || pinned="$(du -sg "$(npu_dir)" 2>/dev/null | cut -f1)"
     free="$(host_memory_gib)"
     if [ -n "$pinned" ] && [ -n "$free" ] && [ "$free" -lt "$(( pinned + 8 ))" ]; then
-        err "Only ${free} GiB of host memory is free and the NPU models pin about ${pinned} GiB. Name fewer of them in HALOGEN_NPU_MODELS."
+        err "Only ${free} GiB of host memory is free and the models named in config.env pin about ${pinned} GiB. Name fewer of them in HALOGEN_NPU_MODELS."
     fi
 
     search_down
@@ -474,19 +493,26 @@ cmd_serve() {
         extra+=(-e "$pair")
     done
 
+    # The container runs with --rm, so a start that dies leaves no container to
+    # read logs from. podman writes them to this file instead, and the file
+    # outlives the container.
+    log_file="$HFS_LOG_DIR/serve-$(date +%Y-%m-%d-%H-%M-%S).log"
+    mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
     echo "Starting the server with the NPU models only — the big checkpoint stays on disk."
+    echo "Everything the engine prints: $log_file"
     podman run -d --rm --name "$name" \
+        --log-driver=k8s-file --log-opt "path=$log_file" \
         "${publish[@]}" "${extra[@]}" \
         -v "$dir:/models:ro" \
         "$image" all >/dev/null \
-        || err "The server did not start. Look: podman logs $name"
+        || err "The server did not start. Look: $log_file"
 
     local deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
     until curl -sf -m 3 -H "Authorization: Bearer ${key:-none}" \
         "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
-            echo "Error: the NPU models did not answer within $(( READY_TIMEOUT / 60 )) minutes." >&2
-            echo "Look: podman logs $name" >&2
+            echo "Error: the NPU models did not answer within $(( ${READY_TIMEOUT:-300} / 60 )) minutes." >&2
+            echo "Look: $log_file" >&2
             exit 1
         fi
         sleep 2
@@ -557,12 +583,7 @@ cmd_status() {
         echo "  On disk:"
         manifest_py check "$ids" "$(npu_dir)" 2>/dev/null | sed 's/^/    /' || true
     fi
-    loaded="$(curl -s -m 5 -H "Authorization: Bearer $(server_setting HALOGEN_API_KEY)" \
-        "http://127.0.0.1:$(server_setting PORT)/v1/models" 2>/dev/null \
-        | python3 -I -c 'import json,sys
-d=json.load(sys.stdin).get("data",[])
-main=d[0]["id"] if d else ""
-print(", ".join(x["id"] for x in d if x.get("id") and x["id"]!=main))' 2>/dev/null || true)"
+    loaded="$(served_sidecars_line)"
     printf '  %-16s%s\n' Loaded "${loaded:-${C_YELLOW}the server answers no sidecar model${C_OFF}}"
     echo ""
     echo "Run ./npu.sh host-check for the gates, ./npu.sh probe for live timings."

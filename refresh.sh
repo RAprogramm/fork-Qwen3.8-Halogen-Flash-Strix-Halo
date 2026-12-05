@@ -17,7 +17,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/config.env"
-CONTAINER_NAME="halogen-flash"
 DEFAULT_MODELS_DIR="$HOME/models/halogen-models"
 VISION_FILE="qwen38-flash-next-vision.hgn"
 HASH_FILE="checkpoint.sha256"
@@ -79,13 +78,25 @@ fi
 # A running container keeps whatever image, checkpoint and key it started
 # with, so refresh stops it first. Everything below then lands on a stopped
 # server, and nothing has to work out what is still live.
-if have podman && podman_container_running "$CONTAINER_NAME"; then
+if have podman && server_running; then
     if ! ask_yes_no "  Halogen Flash is running. Stop it to update?" y; then
         echo ""
         echo "  Refresh needs the server stopped. Run ./stop.sh, then ./refresh.sh again."
         exit 1
     fi
+    # Which shape answers now decides what starting it again means: the small
+    # models alone come back with ./npu.sh serve, a checkpoint with ./run.sh.
+    running_key="$(running_model_key || true)"
+    declare -n running_name="MODEL_CONTAINER_$running_key"
+    was_alone=false
+    if server_serves_alone "$running_name"; then
+        was_alone=true
+    fi
+    unset -n running_name
     bash "$SCRIPT_DIR/stop.sh" || err "Could not stop the server. Nothing was changed."
+    if [ "$was_alone" = true ]; then
+        echo "  It served the small models alone. Bring them back with: ./npu.sh serve"
+    fi
 fi
 echo ""
 
@@ -125,7 +136,7 @@ legacy_files_on_disk() {
 # no. A failed stop exits rather than deleting under a live server.
 stop_and_delete() {
     local f
-    if podman_container_running "$CONTAINER_NAME"; then
+    if server_running; then
         info "Stopping the server..."
         bash "$SCRIPT_DIR/stop.sh" || err "Could not stop the server. Nothing was deleted."
     fi

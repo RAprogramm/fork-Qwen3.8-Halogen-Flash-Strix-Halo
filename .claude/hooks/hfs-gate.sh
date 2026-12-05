@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # hfs-gate.sh — Answer "/halogen" commands before the model sees them.
 #
-# Registered as a UserPromptSubmit hook in .claude/settings.json. Claude Code
-# sends the submitted prompt to this script as JSON. A matching prompt runs the
+# Registered as a UserPromptSubmit hook in .claude/settings.json, and again by
+# the plugin's hooks file wherever the plugin is installed; which copy answers
+# is decided below. Claude Code sends the submitted prompt to this script as
+# JSON. A matching prompt runs the
 # matching script here and its output is shown to the user without a model
 # request, so the commands also work while the server is stopped or swapping.
 # Any other prompt exits 0 and reaches the model untouched.
@@ -21,6 +23,36 @@ first_model="${MODEL_KEYS[0]}"
 
 input=$(cat)
 prompt=$(printf '%s' "$input" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("prompt",""))' 2>/dev/null)
+
+# One prompt reaches two copies of this script: the repo registers it in
+# .claude/settings.json, and an installed plugin registers a snapshot of its
+# own. Answering twice is wrong — a restart would take the model down twice —
+# so one copy always leaves the prompt to the other, and the marker line is how
+# a copy says it knows how to leave.
+# gate-defers-inside-repo
+#
+# The plugin copy leaves the prompt when it was sent from the repo folder and
+# the repo registers this script: the repo holds the code as it stands now,
+# while the plugin holds what the marketplace last served.
+if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ]; then
+    cwd="$(printf '%s' "$input" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("cwd",""))' 2>/dev/null)"
+    case "$cwd/" in
+        "$ROOT/"*)
+            if grep -q 'hfs-gate.sh' "$ROOT/.claude/settings.json" 2>/dev/null; then
+                exit 0
+            fi
+            ;;
+    esac
+fi
+
+# The repo copy leaves the prompt to an enabled plugin only while that plugin's
+# copy predates the marker and answers everything itself. Once the plugin
+# carries the marker it leaves repo prompts here, and this copy answers with
+# the newest code.
+if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] && plugin_copy_is_old; then
+    exit 0
+fi
+
 prompt="${prompt#"${prompt%%[![:space:]]*}"}"
 prompt="${prompt%"${prompt##*[![:space:]]}"}"
 case "$prompt" in

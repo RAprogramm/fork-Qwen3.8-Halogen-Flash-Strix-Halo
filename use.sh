@@ -59,7 +59,11 @@ if [ ! -d "$dir" ]; then
     exit 1
 fi
 
-if [ "$FORCE" -eq 0 ] && podman_container_running "$container"; then
+# "Already running" means this model answers. One server holds the port in two
+# shapes, and the shape without a checkpoint holds the name while the model
+# waits on disk — that start is what this call is for, not a reason to stop.
+if [ "$FORCE" -eq 0 ] && podman_container_running "$container" \
+        && ! server_serves_alone "$container"; then
     echo "$label is already running. Nothing changed; add --force to restart it."
     exit 0
 fi
@@ -72,7 +76,11 @@ for key in "${MODEL_KEYS[@]}"; do
     declare -n other="MODEL_CONTAINER_$key"
     declare -n other_label="MODEL_LABEL_$key"
     if podman_container_running "$other"; then
-        echo "Stopping $other_label..."
+        if server_serves_alone "$other"; then
+            echo "Stopping the server that runs without a checkpoint — $label needs its port..."
+        else
+            echo "Stopping $other_label..."
+        fi
         podman stop -t "$HFS_GRACE" "$other"
     elif podman_container_exists "$other"; then
         echo "Removing stopped $other_label..."
@@ -81,8 +89,13 @@ for key in "${MODEL_KEYS[@]}"; do
     unset -n other other_label
 done
 
-# run.sh takes the model name from the registry and starts it.
-setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >/dev/null 2>&1 &
+# run.sh takes the model name from the registry and starts it. The start is
+# detached, so nothing is left to read a terminal: everything the engine prints
+# goes to a start log instead. The container runs with --rm, so a start that
+# dies takes the container with it, and this file is what is left to read.
+START_LOG="$HFS_LOG_DIR/start-$(date +%Y-%m-%d-%H-%M-%S).log"
+mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
+setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >"$START_LOG" 2>&1 &
 
 # The search service must answer before the server finishes starting: the
 # server checks the search address once at startup and remembers the answer.
@@ -97,12 +110,18 @@ if search_configured; then
 fi
 
 echo "Starting ${TARGET}... waiting for it to answer (a cold start reads the model first, a few minutes)."
+echo "Everything the engine prints: $START_LOG"
 API_KEY="$(server_setting HALOGEN_API_KEY)"
 PORT="$(server_setting PORT)"
 deadline=$(( $(date +%s) + READY_TIMEOUT ))
 while ! curl -sf -m 3 -H "Authorization: Bearer ${API_KEY:-none}" "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; do
     if [ "$(date +%s)" -ge "$deadline" ]; then
-        echo "Error: ${TARGET} did not answer within $(( READY_TIMEOUT / 60 )) minutes. Check: podman logs ${container}" >&2
+        echo "Error: ${TARGET} did not answer within $(( READY_TIMEOUT / 60 )) minutes." >&2
+        if podman_container_running "$container"; then
+            echo "It is still coming up. Watch it: podman logs ${container}" >&2
+        else
+            echo "The server stopped before answering. Its last words are the end of: $START_LOG" >&2
+        fi
         exit 1
     fi
     sleep 5

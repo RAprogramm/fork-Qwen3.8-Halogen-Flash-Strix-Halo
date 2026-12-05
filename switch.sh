@@ -1,53 +1,30 @@
 #!/usr/bin/env bash
-# switch.sh — Stop the running model and start the other one.
+# switch.sh — Start one model in place of the one that runs.
 #
-# Usage: ./switch.sh [qwen|inkling]
+# Usage: ./switch.sh [model]
 #   no argument  start the model that is not running now
-# Runs in the foreground, like ./run.sh. Use stop.sh from another terminal to stop.
+# use.sh does the work: it stops what holds the port, starts the model named,
+# and waits until it answers. This script only picks a model when the call
+# names none, so both names reach one implementation and one set of messages.
+# Model names and containers come from the registry in lib/common.sh.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GRACE=60
-
-have() { command -v "$1" &>/dev/null; }
-
-if ! have podman; then
-    echo "Error: podman not found." >&2
-    exit 1
-fi
-
-running() { podman ps --format '{{.Names}}' 2>/dev/null | grep -qx "$1"; }
-
-stop_one() {
-    if running "$1"; then
-        echo "Stopping $2..."
-        podman stop -t "$GRACE" "$1"
-    fi
-}
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
 
 TARGET="${1:-}"
-case "$TARGET" in
-    qwen) ;;
-    inkling) ;;
-    "")
-        if running halogen-inkling; then
-            TARGET=qwen
-        elif running halogen-flash; then
-            TARGET=inkling
-        else
-            TARGET=qwen
+if [ -z "$TARGET" ]; then
+    current="$(running_model_key)" || current=""
+    for key in "${MODEL_KEYS[@]}"; do
+        if [ "$key" != "$current" ]; then
+            TARGET="$key"
+            break
         fi
-        ;;
-    *)
-        echo "Error: unknown model: $TARGET (usage: ./switch.sh [qwen|inkling])" >&2
-        exit 1
-        ;;
-esac
-
-stop_one halogen-flash "Qwen3.8-Flash-Next"
-stop_one halogen-inkling "Inkling"
-
-if [ "$TARGET" = inkling ]; then
-    exec "$SCRIPT_DIR/run.sh" inkling
+    done
+    # A registry with one model has nothing to switch to: the model that runs
+    # is named back, and use.sh says there is nothing to change.
+    [ -n "$TARGET" ] || TARGET="$current"
 fi
-exec "$SCRIPT_DIR/run.sh"
+
+exec "$SCRIPT_DIR/use.sh" "$TARGET"

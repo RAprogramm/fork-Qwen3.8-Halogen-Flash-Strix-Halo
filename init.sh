@@ -62,6 +62,17 @@ elif [ -z "${ANTHROPIC_BASE_URL:-}" ] && [ -n "$PORT" ]; then
     echo "To run Claude Code on this server: start it, then run ./claude-config.sh once — it writes the address and key into Claude Code's settings."
 fi
 
+# The plugin answers /halogen commands from its own copy of these scripts, and
+# that copy is the snapshot the marketplace last served. When it predates the
+# rule that leaves a repo prompt to the repo, a command added since then has no
+# answer from the plugin, so the check names the update instead of leaving the
+# gap to be found by accident.
+if plugin_copy_is_old; then
+    echo "The plugin's copy of these commands is older than this folder. Update it: claude plugin update $(plugin_gate_id)"
+elif [ -n "$(plugin_gate_copy)" ]; then
+    echo "OK: the plugin's copy of these commands is current."
+fi
+
 if [ "$ready" -eq 1 ]; then
     echo "Everything is ready. /halogen status shows the server."
 elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then

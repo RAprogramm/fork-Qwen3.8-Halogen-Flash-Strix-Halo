@@ -96,6 +96,9 @@ case "$cmd" in
         echo "$name"
         ;;
     run)
+        # FAKE_PODMAN_NO_RUN=1 makes a start fail to leave anything behind, the
+        # way a container that dies on the way up does.
+        [ "${FAKE_PODMAN_NO_RUN:-0}" = "1" ] && exit 0
         name="" rmflag="-"
         args=("$@")
         for ((i = 0; i < ${#args[@]}; i++)); do

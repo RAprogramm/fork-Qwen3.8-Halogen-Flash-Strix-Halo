@@ -5,7 +5,7 @@
 # Usage: ./run.sh [model] [--log] [--lowvram]
 #   model      a model from the registry in lib/common.sh; the first one
 #              (Qwen3.8-Flash-Next) runs when no model is named
-#   --log      also save everything the engine prints to logs/run-<timestamp>.log
+#   --log      also save everything the engine prints to a run-<timestamp>.log
 #   --lowvram  use the 8-bit KV cache for this start, whatever model is configured
 #
 # A bare start while the main model already runs shows its status instead.
@@ -444,8 +444,8 @@ trap cleanup EXIT
 # Run in foreground. With --log, everything the engine prints is also kept in
 # a file — the whole story for anyone debugging a bad start.
 if [[ "$LOG" == "true" ]]; then
-    mkdir -p "$SCRIPT_DIR/logs"
-    LOG_FILE="$SCRIPT_DIR/logs/run-$(date +%Y-%m-%d-%H-%M-%S).log"
+    mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
+    LOG_FILE="$HFS_LOG_DIR/run-$(date +%Y-%m-%d-%H-%M-%S).log"
     info "Also writing output to: $LOG_FILE"
     status=0
     "${CMD[@]}" 2>&1 | tee "$LOG_FILE" || status=$?
