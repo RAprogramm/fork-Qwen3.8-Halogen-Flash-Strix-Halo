@@ -46,6 +46,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- say why the search service failed to start
 - count the machine config in the status path and mirror settings complete
 - help lists the colon form Claude Code actually completes
 - survive a stale repo pointer and keep cache-copy settings
