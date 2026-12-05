@@ -182,7 +182,7 @@ The command line this repo recommends (validated on a 128 GiB machine):
 
 | Parameter | What it does |
 |---|---|
-| `amd_iommu=off` | Disables AMD IOMMU. Worth 13-16% of prefill. **Breaks NPU and DMA isolation.** |
+| `iommu.passthrough=1` | Leaves devices untranslated. Worth 13-16% of prefill and still publishes the NPU. `amd_iommu=off` is the same speed and **hides the NPU from its driver.** |
 | `ttm.pages_limit=31457280` | Max 4 KiB pages the GPU can pin — the 120 GiB GTT ceiling. **A size, not a constant; tuned to a 128 GiB machine.** |
 | `amdgpu.gttsize=122880` | GTT size in MiB (120 GiB), set to match the pages_limit ceiling. |
 

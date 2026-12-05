@@ -309,13 +309,27 @@ cmdline_has() {
 # The kernel command line this repo recommends (validated on a 128 GiB
 # Strix Halo). ttm.pages_limit and amdgpu.gttsize are a matched pair —
 # pages_limit x 4 KiB = gtts size (120 GiB).
+#
+# iommu.passthrough=1 rather than amd_iommu=off: both leave the GPU without
+# address translation, and only one of them still shows the NPU to its driver.
+# amd_iommu=off hides the device completely, so the small models cannot run —
+# ./npu.sh host-check makes the same replacement.
 EXPECTED_PARAMS=(
-    "amd_iommu=off"
+    "iommu.passthrough=1"
     "ttm.pages_limit=31457280"
     "amdgpu.gttsize=122880"
 )
+# amd_iommu=off is not a param to add another beside: it wins, and the NPU stays
+# hidden. It has to be replaced, which is said below rather than appended to.
+IOMMU_CONFLICT=false
+if cmdline_has "amd_iommu=off"; then
+    IOMMU_CONFLICT=true
+fi
 MISSING_PARAMS=()
 for p in "${EXPECTED_PARAMS[@]}"; do
+    if [[ "$p" == "iommu.passthrough=1" && "$IOMMU_CONFLICT" == "true" ]]; then
+        continue
+    fi
     if ! cmdline_has "$p"; then
         MISSING_PARAMS+=("$p")
     fi
@@ -465,7 +479,13 @@ print_boot_manual() {
     echo "  sudo reboot"
 }
 
-info "GPU settings: $(( ${#EXPECTED_PARAMS[@]} - ${#MISSING_PARAMS[@]} )) of ${#EXPECTED_PARAMS[@]} active"
+ACTIVE_PARAMS=$(( ${#EXPECTED_PARAMS[@]} - ${#MISSING_PARAMS[@]} ))
+if [[ "$IOMMU_CONFLICT" == "true" ]]; then
+    # amd_iommu=off is not the param this repo asks for, so it does not count
+    # as one that is satisfied.
+    ACTIVE_PARAMS=$(( ACTIVE_PARAMS - 1 ))
+fi
+info "GPU settings: $ACTIVE_PARAMS of ${#EXPECTED_PARAMS[@]} active"
 if ((${#MISSING_PARAMS[@]} > 0)); then
     warn "Missing from your boot command line: ${MISSING_PARAMS[*]}"
     echo ""
@@ -488,6 +508,15 @@ if ((${#MISSING_PARAMS[@]} > 0)); then
             echo "  sudo reboot"
         fi
     fi
+fi
+if [[ "$IOMMU_CONFLICT" == "true" ]]; then
+    echo ""
+    warn "amd_iommu=off is on your boot command line. The GPU runs without address translation, but the NPU stays hidden from its driver, so the small models cannot run."
+    echo "  Replacing it with iommu.passthrough=1 keeps the GPU as fast and gives the NPU back:"
+    echo ""
+    echo "      sudo ./npu.sh host-install    # edits the boot entries, keeping a backup of each"
+    echo ""
+    echo "  Then reboot to apply it."
 fi
 echo ""
 # ── Kernel version ───────────────────────────────────────────────────────────
