@@ -110,6 +110,12 @@ server_setting() {
 # published to the machine.
 HFS_SEARCH_CONTAINER="halogen-search"
 
+# HFS_NPU_ONLY_CONTAINER — the server running the NPU's small models with no
+# big checkpoint loaded. It answers on the same port a full model uses, so
+# only one of the two runs at a time: ./npu.sh serve starts it, ./run.sh takes
+# the port back.
+HFS_NPU_ONLY_CONTAINER="halogen-npu"
+
 # HFS_SEARCH_MIN_VERSION — the first Halogen Flash release that answers
 # searches at all (its release notes call it "opt-in web search"). Older
 # releases don't know the feature, so search.sh stays quiet about it there.

@@ -187,6 +187,16 @@ check "stop clears a stopped leftover" "Removing stopped" fakes "$REPO/stop.sh"
 fake_reset
 check "stop with nothing running says so" "No running Halogen Flash" fakes "$REPO/stop.sh"
 
+fake_reset; fake_state "halogen-npu running" "halogen-search running"
+check "stop clears the small models served alone" "Stopping the NPU-only server" fakes "$REPO/stop.sh"
+grep -q '^halogen-npu exited' "$FAKE_PODMAN_STATE" \
+    && ok "the small models stop too" || bad "the small models kept the port"
+fake_reset; fake_state "halogen-npu running"
+check "status names the small models served alone" "the NPU models alone" fakes "$REPO/status.sh"
+
+fake_reset; fake_state "halogen-flash running"
+check "serve yields the port to a full model" "Run ./stop.sh first" fakes "$REPO/npu.sh" serve
+
 fake_reset; fake_state "halogen-flash running rm" "halogen-search running -"
 check "use --force restarts the same model" "Live:" fakes env HOME="$SANDBOX/lifehome" READY_TIMEOUT=60 "$REPO/use.sh" qwen --force
 sleep 2

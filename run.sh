@@ -254,6 +254,15 @@ if podman_container_running "$CONTAINER_NAME"; then
     exec "$SCRIPT_DIR/status.sh"
 fi
 
+# The small models served alone hold this same port, so the side that runs
+# without a checkpoint steps aside here: the search service borrows its
+# network and would otherwise refuse the stop.
+if podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
+    echo "Stopping the NPU-only server — the model needs its port."
+    search_down
+    podman stop -t "$HFS_GRACE" "$HFS_NPU_ONLY_CONTAINER" >/dev/null
+fi
+
 # The container name must be free: podman refuses a --rm run whose name is
 # already taken, stopped or running.
 if podman_container_exists "$CONTAINER_NAME"; then

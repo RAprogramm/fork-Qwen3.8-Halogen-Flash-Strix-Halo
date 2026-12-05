@@ -22,14 +22,23 @@ SEARCH_IMAGE="docker.io/searxng/searxng:latest"
 
 have podman || err "podman is needed. Run ./setup.sh to install it."
 
-# model_container — the running model's service name; nothing printed and
-# exit 1 when no model runs.
+# model_container — the running server's service name; nothing printed and
+# exit 1 when neither a model nor the small models alone run.
 model_container() {
     local key
-    key="$(running_model_key)" || return 1
-    declare -n hfs_running="MODEL_CONTAINER_$key"
-    printf '%s' "$hfs_running"
-    unset -n hfs_running
+    if key="$(running_model_key)"; then
+        declare -n hfs_running="MODEL_CONTAINER_$key"
+        printf '%s' "$hfs_running"
+        unset -n hfs_running
+        return 0
+    fi
+    # The small models served alone host the search service just as well:
+    # embedding and rerank are all a search needs from the NPU.
+    if podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
+        printf '%s' "$HFS_NPU_ONLY_CONTAINER"
+        return 0
+    fi
+    return 1
 }
 
 # server_version — the running server's version; empty when none runs.

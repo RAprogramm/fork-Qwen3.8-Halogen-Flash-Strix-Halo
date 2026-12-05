@@ -23,6 +23,14 @@ if key="$(running_model_key)"; then
     label="$running_label"
     unset -n running_container running_label
 fi
+if [ -z "$name" ] && podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
+    echo "${C_BOLD}Halogen Flash${C_OFF} — ${C_YELLOW}the NPU models alone${C_OFF} ($(podman ps --format '{{.Status}}' --filter "name=^${HFS_NPU_ONLY_CONTAINER}$"))"
+    printf '  %-12s%s\n' Version "port $PORT · no big checkpoint loaded"
+    printf '  %-12s%s\n' 'NPU side' "$(npu_models)"
+    echo "Start the big model: ./run.sh"
+    exit 0
+fi
+
 if [ -z "$name" ]; then
     echo "Halogen Flash — ${C_YELLOW}not running${C_OFF}."
     if pgrep -f "$SCRIPT_DIR/setup.sh" >/dev/null 2>&1; then

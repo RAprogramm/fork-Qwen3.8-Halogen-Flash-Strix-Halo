@@ -53,6 +53,18 @@ for key in "${MODEL_KEYS[@]}"; do
     unset -n container label
 done
 
+# The small models served alone answer on the same port, so they belong to
+# whatever stop means here: nothing of Halogen Flash keeps running after it.
+if podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
+    found=1
+    echo "Stopping the NPU-only server..."
+    podman stop -t "$HFS_GRACE" "$HFS_NPU_ONLY_CONTAINER"
+elif podman_container_exists "$HFS_NPU_ONLY_CONTAINER"; then
+    found=1
+    echo "Removing the stopped NPU-only server..."
+    podman rm "$HFS_NPU_ONLY_CONTAINER"
+fi
+
 if [ "$found" -eq 0 ]; then
     echo "No running Halogen Flash found (models: $labels)."
     exit 0

@@ -15,7 +15,9 @@
 #   probe         one live call per loaded model, with the time each took
 #   host-check    the two gates the host must clear: the IOMMU and the fabric clock
 #   host-install  as root: clear both gates (kernel command line, clock unit)
-#   autostart     on | off | status — start the model at login
+#   serve         run the small models alone: the server answers with no big
+#                 checkpoint loaded, and ./run.sh takes the port back later
+#   autostart     on | off | status — start the small models at login
 #
 # With no ids, check and fetch take the list config.env names. Sizes and
 # checksums come from the manifest inside the image, so a file the authors
@@ -421,6 +423,68 @@ cmd_host_install() {
     echo "[$(stamp)] Done. Reboot, then run ./npu.sh host-check and ./npu.sh probe."
 }
 
+# cmd_serve — the server with the NPU's models and no big checkpoint loaded.
+# The engine's own alone mode: the small models answer on the server's port
+# while the big weights stay on disk, so the machine is useful the moment it
+# boots and the coder model starts later, on demand, with ./run.sh.
+cmd_serve() {
+    local ids device port key image dir pair
+    ids="$(npu_models)"
+    [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
+    device="$(npu_device)"
+    [ -n "$device" ] || err "no NPU device to serve on. ./npu.sh host-check names the fix."
+    if podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
+        echo "The NPU models are served already. ./status.sh shows them."
+        return 0
+    fi
+    if running_model_key >/dev/null; then
+        err "A full model runs and holds port $(server_setting PORT). Run ./stop.sh first."
+    fi
+    image="$(server_setting HALOGEN_IMAGE)"
+    dir="$(model_dir "${MODEL_KEYS[0]}")"
+    [ -d "$dir" ] || err "No weights folder at $dir."
+    port="$(server_setting PORT)"
+    key="$(server_setting HALOGEN_API_KEY)"
+    search_down
+    podman_container_exists "$HFS_NPU_ONLY_CONTAINER" && podman rm -f "$HFS_NPU_ONLY_CONTAINER" >/dev/null 2>&1
+
+    local -a publish extra
+    if [ "$(server_setting BIND_HOST)" = "0.0.0.0" ]; then
+        publish=(-p "$port:8731")
+    else
+        publish=(-p "$(server_setting BIND_HOST):$port:8731")
+    fi
+    extra=(--device "$device" --device /dev/kfd --device /dev/dri --group-add keep-groups
+        --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1
+        -e "_hg_npu_alone=1" -e "HALOGEN_NPU_MODELS=$ids")
+    [ -n "$key" ] && extra+=(-e "HALOGEN_API_KEY=$key")
+    for pair in $(server_setting HALOGEN_EXTRA_ENV); do
+        extra+=(-e "$pair")
+    done
+
+    echo "Starting the NPU models alone — the big checkpoint stays on disk."
+    podman run -d --name "$HFS_NPU_ONLY_CONTAINER" \
+        "${publish[@]}" "${extra[@]}" \
+        -v "$dir:/models:ro" \
+        "$image" all >/dev/null \
+        || err "The NPU-only server did not start. Look: podman logs $HFS_NPU_ONLY_CONTAINER"
+
+    local deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
+    until curl -sf -m 3 -H "Authorization: Bearer ${key:-none}" \
+        "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "Error: the NPU models did not answer within $(( READY_TIMEOUT / 60 )) minutes." >&2
+            echo "Look: podman logs $HFS_NPU_ONLY_CONTAINER" >&2
+            exit 1
+        fi
+        sleep 2
+    done
+    echo "Served: $ids"
+    if search_configured; then
+        "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
+    fi
+}
+
 # cmd_autostart — the model comes up at login, so a reboot needs no command.
 cmd_autostart() {
     local unit_dir="$HOME/.config/systemd/user" file="$HOME/.config/systemd/user/halogen-flash.service"
@@ -429,21 +493,29 @@ cmd_autostart() {
             mkdir -p "$unit_dir"
             cat > "$file" <<EOF
 [Unit]
-Description=Halogen Flash (starts the model named in config.env)
+Description=Halogen Flash (starts the NPU models named in config.env)
 After=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=$SCRIPT_DIR/use.sh qwen
+ExecStart=$SCRIPT_DIR/npu.sh serve
 TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
 EOF
             systemctl --user daemon-reload
-            systemctl --user enable --now halogen-flash.service
-            echo "The model starts at login now. Undo: ./npu.sh autostart off"
+            systemctl --user enable halogen-flash.service
+            # A full model already on the port would make this start fail, and
+            # the login start is what it is for — so it waits for the next boot.
+            if running_model_key >/dev/null; then
+                echo "The NPU models start at login now. Undo: ./npu.sh autostart off"
+                echo "A full model runs now, so nothing changed until the next boot."
+            else
+                systemctl --user start halogen-flash.service
+                echo "The NPU models are served now and at every login. Undo: ./npu.sh autostart off"
+            fi
             ;;
         off)
             systemctl --user disable --now halogen-flash.service 2>/dev/null || true
@@ -453,9 +525,9 @@ EOF
             ;;
         status)
             if systemctl --user is-enabled halogen-flash.service >/dev/null 2>&1; then
-                echo "Autostart: on — the model starts at login."
+                echo "Autostart: on — the NPU models start at login."
             else
-                echo "Autostart: off — start it yourself after a boot: ./run.sh or /halogen start"
+                echo "Autostart: off — start them yourself after a boot: ./npu.sh serve"
             fi
             ;;
         *) err "Usage: ./npu.sh autostart on|off|status" ;;
@@ -492,6 +564,7 @@ case "${1:-status}" in
     probe)       cmd_probe ;;
     host-check)  cmd_host_check ;;
     host-install) cmd_host_install ;;
+    serve)       cmd_serve ;;
     autostart)   cmd_autostart "${2:-status}" ;;
-    *)           err "Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]" ;;
+    *)           err "Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|serve|autostart]" ;;
 esac
