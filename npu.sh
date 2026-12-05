@@ -383,10 +383,9 @@ cmd_host_install() {
         echo "  no $cl here: this host sets its arguments elsewhere — set iommu.passthrough=1 by hand"
     fi
 
-    echo "[$(stamp)] Boot entries"
-    if command -v kernel-install >/dev/null 2>&1; then
-        kernel-install --rebuild-all-entries 2>&1 | sed 's/^/  /' || true
-    fi
+    # The installed entries are patched in place, not rebuilt: rebuilding them
+    # would also rewrite the initrd paths and the titles, and a boot entry is
+    # not the place to find out that a rebuild tool behaves differently.
     local entries="/boot/loader/entries"
     if [ -d "$entries" ] && grep -lq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
         for f in "$entries"/*.conf; do
