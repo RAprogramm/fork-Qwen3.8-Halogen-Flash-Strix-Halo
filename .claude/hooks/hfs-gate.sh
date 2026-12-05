@@ -45,6 +45,7 @@ case "$cmd" in
     use|use[[:space:]]*)
                 set -- $cmd; shift; out=$("$ROOT/use.sh" "$@" 2>&1) ;;
     stop)       out=$("$ROOT/stop.sh" 2>&1) ;;
+    serve)      out=$("$ROOT/npu.sh" serve 2>&1) ;;
     restart|reload)
         cur="$(running_model_key)" || cur="$first_model"
         declare -n cur_label="MODEL_LABEL_$cur"
