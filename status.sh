@@ -28,7 +28,7 @@ if [ -z "$name" ]; then
     if pgrep -f "$SCRIPT_DIR/setup.sh" >/dev/null 2>&1; then
         got="$(du -sh "$(model_dir "${MODEL_KEYS[0]}")" 2>/dev/null | cut -f1 || true)"
         echo "Setup is downloading now${got:+, $got on disk so far}. Watch again in a while."
-    elif [ ! -f "$SCRIPT_DIR/config.env" ]; then
+    elif [ ! -f "$SCRIPT_DIR/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
         declare -n first_label="MODEL_LABEL_${MODEL_KEYS[0]}"
         echo "Not set up on this machine yet. Run /halogen init to download the server and $first_label."
         unset -n first_label

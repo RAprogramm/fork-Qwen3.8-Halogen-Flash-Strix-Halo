@@ -36,7 +36,7 @@ set -f
 
 case "$cmd" in
     ""|status)
-        if [ ! -f "$ROOT/config.env" ]; then
+        if [ ! -f "$ROOT/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
             out="Halogen Flash is not set up on this machine yet. Run /halogen init to check what is missing."
         else
             out=$("$ROOT/status.sh" 2>&1)

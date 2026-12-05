@@ -87,6 +87,10 @@ cp "$ROOT/lib/common.sh" "$SANDBOX/nocfg/lib/"
 printf 'PORT=7777\n' > "$FALLBACK_HOME/.config/halogen-flash/config.env"
 fb_port=$(HOME="$FALLBACK_HOME" bash -c ". '$SANDBOX/nocfg/lib/common.sh'; server_setting PORT")
 [ "$fb_port" = "7777" ] && ok "server_setting falls back to the machine config" || bad "fallback port wrong: $fb_port"
+cp "$ROOT"/*.sh "$SANDBOX/nocfg/"
+cp -r "$ROOT/.claude" "$SANDBOX/nocfg/"
+nocfg_status=$(env -u HALOGEN_REPO_DIR HOME="$FALLBACK_HOME" bash -c "printf '{\"prompt\":\"/halogen status\"}' | '$SANDBOX/nocfg/.claude/hooks/hfs-gate.sh'")
+printf '%s' "$nocfg_status" | grep -qF "not set up on this machine" && bad "status ignores the machine config" || ok "status counts the machine config as set up"
 
 echo "== error paths (nothing is started or stopped)"
 check "run.sh rejects an unknown argument" "unknown argument" "$ROOT/run.sh" nosuchmodel
