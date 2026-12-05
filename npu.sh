@@ -38,9 +38,17 @@ UPSTREAM_RAW="https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/
 # Cached: reading it means starting a throwaway container out of the image.
 manifest() {
     if [ ! -s "$MANIFEST_CACHE" ] || [ "${HFS_NPU_REFRESH:-0}" = "1" ]; then
+        local image
+        image="$(server_setting HALOGEN_IMAGE)"
+        [ -n "$image" ] || err "No image in config.env. Run ./setup.sh first."
+        # Reading the manifest means starting a throwaway container out of the
+        # image. A report command must not pull a multi-gigabyte image to answer,
+        # so the image has to be on this machine already.
+        podman image exists "$image" 2>/dev/null \
+            || err "The image $image is not on this machine. Pull it first: podman pull $image"
         mkdir -p "$(dirname "$MANIFEST_CACHE")"
-        podman run --rm --network none --entrypoint /bin/cat \
-            "$(server_setting HALOGEN_IMAGE)" /opt/halogen/npu/models.txt > "$MANIFEST_CACHE"
+        podman run --rm --pull=never --network none --entrypoint /bin/cat \
+            "$image" /opt/halogen/npu/models.txt > "$MANIFEST_CACHE"
     fi
     cat "$MANIFEST_CACHE"
 }
@@ -84,8 +92,10 @@ for line in open(manifest_path):
 
 sel = [m for m in order if m in want]
 extra = [m for m in want if m not in models]
-for m in extra:
-    print(f"path  {m}  named by folder: the server converts it at its first start, nothing to fetch")
+if mode not in ("need", "total"):
+    # A number is asked for in those two modes, so nothing but the number prints.
+    for m in extra:
+        print(f"path  {m}  named by folder: the server converts it at its first start, nothing to fetch")
 
 def total(mid):
     return sum(f[1] for f in models[mid]["files"])
@@ -223,11 +233,22 @@ cmd_fetch() {
 # cmd_probe — one real call per model the server says it holds, so the timing
 # is the machine's own and not a document's.
 cmd_probe() {
-    local port key
+    local port key sides
     port="$(server_setting PORT)"
     key="$(server_setting HALOGEN_API_KEY)"
     [ -n "$port" ] || err "No config.env here. Run ./setup.sh first."
-    HFS_PORT="$port" HFS_KEY="${key:-}" HFS_MANIFEST="$MANIFEST_CACHE" python3 -I - <<'PYEOF' || true
+    curl -sf -m 5 -H "Authorization: Bearer ${key:-none}" \
+        "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1 \
+        || err "The server answers nothing on port $port. Start it first: ./run.sh"
+    # The same rule every other report uses: what the server holds beside the
+    # big model is what runs on the NPU, whatever /health calls the main one.
+    sides="$(served_sidecars_line)"
+    [ -n "$sides" ] || {
+        echo "The server holds no sidecar model: the NPU is not loaded. ./npu.sh host-check says why."
+        return 0
+    }
+    HFS_PORT="$port" HFS_KEY="${key:-}" HFS_MANIFEST="$MANIFEST_CACHE" HFS_SIDES="$sides" \
+        python3 -I - <<'PYEOF' || true
 import json, os, struct, time, urllib.error, urllib.request
 
 port, key = os.environ["HFS_PORT"], os.environ["HFS_KEY"]
@@ -267,14 +288,7 @@ try:
 except OSError:
     pass
 
-req = urllib.request.Request(base + "/v1/models", headers={"Authorization": f"Bearer {key}"})
-with urllib.request.urlopen(req, timeout=10) as r:
-    listed = json.load(r)
-main = listed["data"][0]["id"] if listed.get("data") else ""
-side = [d["id"] for d in listed.get("data", []) if d.get("id") and d["id"] != main]
-if not side:
-    print("The server holds no sidecar model: the NPU is not loaded. ./npu.sh host-check says why.")
-    raise SystemExit
+side = [i.strip() for i in os.environ["HFS_SIDES"].split(",") if i.strip()]
 
 wav = silent_wav()
 boundary = "halogenprobe"
@@ -444,7 +458,7 @@ cmd_host_install() {
 # start leaves that slot empty, so the machine is useful the moment it boots
 # and the coder model moves in later with ./run.sh.
 cmd_serve() {
-    local ids device port key image dir pair name pinned free log_file
+    local ids device port key image dir pair name pinned free log_file floor
     ids="$(npu_models)"
     [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
     device="$(npu_device)"
@@ -469,10 +483,14 @@ cmd_serve() {
     # never swapped, so the start is measured against what the host can give.
     # The manifest carries the size of every model config.env names; the
     # folder's own size stands in when the manifest cannot be read.
-    pinned="$(manifest_py need "$ids" "$(npu_dir)" 2>/dev/null | tr -cd '0-9')"
+    # The last line is the number; whatever comes before it is a word about a
+    # model named by folder. Base 10 is spelled out: a size that starts with 0
+    # is not an octal number, and an arithmetic error here would end a start
+    # that had every right to happen.
+    pinned="$(manifest_py need "$ids" "$(npu_dir)" 2>/dev/null | tail -n1 | tr -cd '0-9')"
     [ -n "$pinned" ] || pinned="$(du -sg "$(npu_dir)" 2>/dev/null | cut -f1)"
     free="$(host_memory_gib)"
-    if [ -n "$pinned" ] && [ -n "$free" ] && [ "$free" -lt "$(( pinned + 8 ))" ]; then
+    if [ -n "$pinned" ] && [ -n "$free" ] && [ "$free" -lt "$(( 10#$pinned + 8 ))" ]; then
         err "Only ${free} GiB of host memory is free and the models named in config.env pin about ${pinned} GiB. Name fewer of them in HALOGEN_NPU_MODELS."
     fi
 
@@ -489,6 +507,11 @@ cmd_serve() {
         --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1
         -e "_hg_npu_alone=1" -e "HALOGEN_NPU_MODELS=$ids")
     [ -n "$key" ] && extra+=(-e "HALOGEN_API_KEY=$key")
+    # The same memory floor config.env sets for a full start: the small models
+    # pin the same files either way, so the guard must not disappear with the
+    # checkpoint.
+    floor="$(server_setting HALOGEN_NPU_HOST_FLOOR_GIB)"
+    [ -n "$floor" ] && extra+=(-e "HALOGEN_NPU_HOST_FLOOR_GIB=$floor")
     for pair in $(server_setting HALOGEN_EXTRA_ENV); do
         extra+=(-e "$pair")
     done
@@ -532,13 +555,22 @@ cmd_autostart() {
             cat > "$file" <<EOF
 [Unit]
 Description=Halogen Flash (starts the NPU models named in config.env)
+# After= only orders a start once something else pulls the target in: Wants= is
+# what asks for the network here, so this unit is not served before it.
+Wants=network-online.target
 After=network-online.target
+# A boot that finds the NPU or the weights not ready yet is retried a few times
+# instead of failing once and staying down for the whole session.
+StartLimitIntervalSec=600
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=$SCRIPT_DIR/npu.sh serve
 TimeoutStartSec=900
+Restart=on-failure
+RestartSec=30
 
 [Install]
 WantedBy=default.target

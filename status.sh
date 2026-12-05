@@ -59,13 +59,13 @@ echo "${C_BOLD}Halogen Flash${C_OFF} — $label ($status)"
 printf '  %-12s%s\n' Version "${C_BOLD}${version:+$version · }port $PORT${C_OFF}"
 # The server itself answers /health and /metrics: context, vision, slots,
 # speed, token totals, KV cache. Everything here is read, never changed;
-# a server that does not answer simply adds no lines.
+# a server that does not answer simply adds no lines. The NPU's share of the
+# model list comes from served_sidecars, so the rule lives in one place.
 HFS_PORT="$PORT" HFS_KEY="${API_KEY:-}" HFS_C_BOLD="$C_BOLD" HFS_C_GREEN="$C_GREEN" \
 HFS_C_YELLOW="$C_YELLOW" HFS_C_RED="$C_RED" HFS_C_CYAN="$C_CYAN" HFS_C_MAGENTA="$C_MAGENTA" \
-HFS_C_OFF="$C_OFF" HFS_NAMED="$(npu_models)" python3 - <<'PYEOF' || true
+HFS_C_OFF="$C_OFF" HFS_SIDES="$(served_sidecars_line)" python3 - <<'PYEOF' || true
 import json, os, re, urllib.request
 port, key = os.environ["HFS_PORT"], os.environ["HFS_KEY"]
-named = {i.strip() for i in os.environ["HFS_NAMED"].split(",") if i.strip()}
 B, G, Y, R, CY, M, OFF = (os.environ[f"HFS_C_{n}"]
                           for n in ("BOLD", "GREEN", "YELLOW", "RED", "CYAN", "MAGENTA", "OFF"))
 def get(path):
@@ -111,14 +111,9 @@ if kv and pool:
              f"{kv} · {int(float(used)):,} of {pool:,} positions ({pct}%)"))
     else:
         line("KV cache", c(G, f"{kv} · pool {pool:,} positions"))
-# The NPU sidecar lists itself beside the big model: /v1/models carries every
-# model the server holds, so anything that is not the main one runs on the NPU.
-# A model config.env named counts as a sidecar whatever /health calls it.
-try:
-    ids = [d.get("id", "") for d in json.loads(get("/v1/models")).get("data", [])]
-except Exception:
-    ids = []
-side = [i for i in ids if i and (i != h.get("model") or i in named)]
+# The NPU's models, already picked out by served_sidecars in lib/common.sh:
+# whatever the server holds beside the big one, named in config.env or not.
+side = [i.strip() for i in os.environ["HFS_SIDES"].split(",") if i.strip()]
 if side:
     line("NPU side", c(G, f"{len(side)} loaded · ") + ", ".join(side))
 PYEOF
