@@ -110,10 +110,10 @@ server_setting() {
 # published to the machine.
 HFS_SEARCH_CONTAINER="halogen-search"
 
-# server_serves_alone <container> — the running server was started with the
+# server_without_checkpoint <container> — the running server was started with the
 # NPU's small models and no big checkpoint. One server, one port, one name:
 # the checkpoint is a slot in it, and this says whether that slot is filled.
-server_serves_alone() {
+server_without_checkpoint() {
     podman inspect "$1" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
         | grep -q '^_hg_npu_alone=1$'
 }
@@ -174,6 +174,35 @@ served_sidecars_line() {
 # explains a failed start has to outlive it.
 HFS_LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/halogen-flash/logs"
 
+# start_log_dir — the folder a start writes its log to, created on the way. When
+# the state folder cannot be written, the temporary folder takes the log: a start
+# with nowhere to record itself is worse than a log in an unusual place.
+start_log_dir() {
+    if mkdir -p "$HFS_LOG_DIR" 2>/dev/null && [ -w "$HFS_LOG_DIR" ]; then
+        printf '%s' "$HFS_LOG_DIR"
+        return 0
+    fi
+    printf '%s' "${TMPDIR:-/tmp}"
+}
+
+# prune_start_logs — keep the newest ten start logs. One that failed is worth
+# reading, a hundred are noise, and nothing else clears this folder. The names
+# carry their own timestamp, so sorting the names sorts the time.
+prune_start_logs() {
+    local dir="$1" keep=10 n=0
+    local -a logs=()
+    [ -d "$dir" ] || return 0
+    shopt -s nullglob
+    logs=("$dir"/run-*.log "$dir"/serve-*.log "$dir"/start-*.log)
+    shopt -u nullglob
+    n=$(( ${#logs[@]} - keep ))
+    (( n > 0 )) || return 0
+    printf '%s\n' "${logs[@]}" | sort | head -n "$n" | while IFS= read -r f; do
+        rm -f "$f"
+    done
+    return 0
+}
+
 # plugin_gate_record — one enabled Halogen Flash plugin as "<id>\t<gate>", its
 # id and the gate script its copy holds. Empty and non-zero when no plugin is
 # installed or none is enabled. Claude Code's own two records answer this, read
@@ -214,10 +243,10 @@ plugin_gate_id() {
     plugin_gate_record | cut -f1
 }
 
-# plugin_copy_is_old — an enabled plugin's copy of the gate is here and predates
+# plugin_copy_answers_everything — an enabled plugin's copy of the gate is here and predates
 # the rule that leaves a repo prompt to the repo, so it answers every prompt it
 # is given. The marker line is how a copy says it knows that rule.
-plugin_copy_is_old() {
+plugin_copy_answers_everything() {
     local copy
     copy="$(plugin_gate_copy)" || return 1
     [ -n "$copy" ] || return 1

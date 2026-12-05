@@ -293,6 +293,16 @@ ls "$SANDBOX/lifehome/.local/state/halogen-flash/logs"/start-*.log >/dev/null 2>
     && ok "a detached start keeps its output where it can be read" \
     || bad "the detached start wrote no log"
 
+echo "== start logs"
+LOGBOX="$SANDBOX/logbox"
+mkdir -p "$LOGBOX"
+for i in $(seq -w 1 14); do printf 'x\n' > "$LOGBOX/start-2026-01-01-00-$i.log"; done
+bash -c ". '$ROOT/lib/common.sh'; prune_start_logs '$LOGBOX'"
+left=$(ls "$LOGBOX" 2>/dev/null | wc -l)
+[ "$left" -eq 10 ] && ok "only the newest ten start logs are kept" || bad "$left logs left instead of 10"
+bash -c ". '$ROOT/lib/common.sh'; prune_start_logs '$SANDBOX/no-such-folder'" \
+    && ok "pruning a folder that is not there says nothing" || bad "pruning a missing folder failed"
+
 echo "== search settings survive a plugin update"
 SEARCH_HOME="$SANDBOX/searchhome"
 SEARCH_REPO="$SANDBOX/searchrepo"

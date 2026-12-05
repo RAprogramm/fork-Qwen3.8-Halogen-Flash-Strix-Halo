@@ -453,7 +453,7 @@ cmd_serve() {
     name="$hfs_slot"
     unset -n hfs_slot
     if podman_container_running "$name"; then
-        if server_serves_alone "$name"; then
+        if server_without_checkpoint "$name"; then
             echo "The NPU models are served already. ./status.sh shows them."
             return 0
         fi
@@ -496,8 +496,8 @@ cmd_serve() {
     # The container runs with --rm, so a start that dies leaves no container to
     # read logs from. podman writes them to this file instead, and the file
     # outlives the container.
-    log_file="$HFS_LOG_DIR/serve-$(date +%Y-%m-%d-%H-%M-%S).log"
-    mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
+    log_file="$(start_log_dir)/serve-$(date +%Y-%m-%d-%H-%M-%S).log"
+    prune_start_logs "$(dirname "$log_file")"
     echo "Starting the server with the NPU models only — the big checkpoint stays on disk."
     echo "Everything the engine prints: $log_file"
     podman run -d --rm --name "$name" \

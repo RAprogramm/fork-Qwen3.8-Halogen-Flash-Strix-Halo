@@ -23,7 +23,7 @@ if key="$(running_model_key)"; then
     label="$running_label"
     unset -n running_container running_label
 fi
-if [ -n "$name" ] && server_serves_alone "$name"; then
+if [ -n "$name" ] && server_without_checkpoint "$name"; then
     echo "${C_BOLD}Halogen Flash${C_OFF} — ${C_YELLOW}the NPU models alone${C_OFF} ($(podman ps --format '{{.Status}}' --filter "name=^${name}$"))"
     printf '  %-12s%s\n' Version "port $PORT · no big checkpoint loaded"
     # What the server actually holds, not what config.env asked for: a model

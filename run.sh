@@ -254,7 +254,7 @@ fi
 # is the answer — the empty slot gets filled, so that server steps aside and
 # gives up the port. It was started with --rm, so stopping it frees the name.
 if podman_container_running "$CONTAINER_NAME"; then
-    if server_serves_alone "$CONTAINER_NAME"; then
+    if server_without_checkpoint "$CONTAINER_NAME"; then
         echo "Stopping the server that runs without a checkpoint — the model needs its port."
         search_down
         podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
@@ -444,8 +444,8 @@ trap cleanup EXIT
 # Run in foreground. With --log, everything the engine prints is also kept in
 # a file — the whole story for anyone debugging a bad start.
 if [[ "$LOG" == "true" ]]; then
-    mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
-    LOG_FILE="$HFS_LOG_DIR/run-$(date +%Y-%m-%d-%H-%M-%S).log"
+    LOG_FILE="$(start_log_dir)/run-$(date +%Y-%m-%d-%H-%M-%S).log"
+    prune_start_logs "$(dirname "$LOG_FILE")"
     info "Also writing output to: $LOG_FILE"
     status=0
     "${CMD[@]}" 2>&1 | tee "$LOG_FILE" || status=$?

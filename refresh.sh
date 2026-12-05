@@ -89,7 +89,7 @@ if have podman && server_running; then
     running_key="$(running_model_key || true)"
     declare -n running_name="MODEL_CONTAINER_$running_key"
     was_alone=false
-    if server_serves_alone "$running_name"; then
+    if server_without_checkpoint "$running_name"; then
         was_alone=true
     fi
     unset -n running_name

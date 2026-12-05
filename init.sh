@@ -67,7 +67,7 @@ fi
 # rule that leaves a repo prompt to the repo, a command added since then has no
 # answer from the plugin, so the check names the update instead of leaving the
 # gap to be found by accident.
-if plugin_copy_is_old; then
+if plugin_copy_answers_everything; then
     echo "The plugin's copy of these commands is older than this folder. Update it: claude plugin update $(plugin_gate_id)"
 elif [ -n "$(plugin_gate_copy)" ]; then
     echo "OK: the plugin's copy of these commands is current."

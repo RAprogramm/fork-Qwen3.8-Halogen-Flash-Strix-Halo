@@ -23,6 +23,16 @@ first_model="${MODEL_KEYS[0]}"
 
 input=$(cat)
 prompt=$(printf '%s' "$input" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("prompt",""))' 2>/dev/null)
+prompt="${prompt#"${prompt%%[![:space:]]*}"}"
+prompt="${prompt%"${prompt##*[![:space:]]}"}"
+# An ordinary prompt leaves first, before anything is decided about copies: the
+# common prompt should cost one read of a small line, not a settings lookup.
+case "$prompt" in
+    /halogen|/halogen[[:space:]]*) cmd="${prompt#/halogen}" ;;
+    /halogen:*)                  cmd="${prompt#/halogen:}" ;;
+    *) exit 0 ;;
+esac
+cmd="${cmd#"${cmd%%[![:space:]]*}"}"
 
 # One prompt reaches two copies of this script: the repo registers it in
 # .claude/settings.json, and an installed plugin registers a snapshot of its
@@ -49,18 +59,10 @@ fi
 # copy predates the marker and answers everything itself. Once the plugin
 # carries the marker it leaves repo prompts here, and this copy answers with
 # the newest code.
-if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] && plugin_copy_is_old; then
+if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ] && plugin_copy_answers_everything; then
     exit 0
 fi
 
-prompt="${prompt#"${prompt%%[![:space:]]*}"}"
-prompt="${prompt%"${prompt##*[![:space:]]}"}"
-case "$prompt" in
-    /halogen|/halogen[[:space:]]*) cmd="${prompt#/halogen}" ;;
-    /halogen:*)                  cmd="${prompt#/halogen:}" ;;
-    *) exit 0 ;;
-esac
-cmd="${cmd#"${cmd%%[![:space:]]*}"}"
 # Word splitting when a command takes arguments is deliberate: "use qwen
 # --force" must become three arguments. Globbing stays off so a stray "*"
 # reaches the scripts as itself and meets the registry, not the filesystem.

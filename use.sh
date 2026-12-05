@@ -63,7 +63,7 @@ fi
 # shapes, and the shape without a checkpoint holds the name while the model
 # waits on disk — that start is what this call is for, not a reason to stop.
 if [ "$FORCE" -eq 0 ] && podman_container_running "$container" \
-        && ! server_serves_alone "$container"; then
+        && ! server_without_checkpoint "$container"; then
     echo "$label is already running. Nothing changed; add --force to restart it."
     exit 0
 fi
@@ -76,7 +76,7 @@ for key in "${MODEL_KEYS[@]}"; do
     declare -n other="MODEL_CONTAINER_$key"
     declare -n other_label="MODEL_LABEL_$key"
     if podman_container_running "$other"; then
-        if server_serves_alone "$other"; then
+        if server_without_checkpoint "$other"; then
             echo "Stopping the server that runs without a checkpoint — $label needs its port..."
         else
             echo "Stopping $other_label..."
@@ -93,8 +93,8 @@ done
 # detached, so nothing is left to read a terminal: everything the engine prints
 # goes to a start log instead. The container runs with --rm, so a start that
 # dies takes the container with it, and this file is what is left to read.
-START_LOG="$HFS_LOG_DIR/start-$(date +%Y-%m-%d-%H-%M-%S).log"
-mkdir -p "$HFS_LOG_DIR" 2>/dev/null || true
+START_LOG="$(start_log_dir)/start-$(date +%Y-%m-%d-%H-%M-%S).log"
+prune_start_logs "$(dirname "$START_LOG")"
 setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >"$START_LOG" 2>&1 &
 
 # The search service must answer before the server finishes starting: the
