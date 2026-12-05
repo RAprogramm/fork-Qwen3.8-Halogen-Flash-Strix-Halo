@@ -248,19 +248,19 @@ if (( WEIGHTS_RC != 0 )); then
     echo ""
 fi
 
-# The main model already answering makes a bare start a question, not a
-# restart: the status is the useful answer, and ./stop.sh is what takes it down.
+# One server answers in two shapes. With a checkpoint loaded, a bare start is
+# a question rather than a restart: the status is the useful answer, and
+# ./stop.sh is what takes it down. With only the NPU's models in it, this start
+# is the answer — the empty slot gets filled, so that server steps aside and
+# gives up the port. It was started with --rm, so stopping it frees the name.
 if podman_container_running "$CONTAINER_NAME"; then
-    exec "$SCRIPT_DIR/status.sh"
-fi
-
-# The small models served alone hold this same port, so the side that runs
-# without a checkpoint steps aside here: the search service borrows its
-# network and would otherwise refuse the stop.
-if podman_container_running "$HFS_NPU_ONLY_CONTAINER"; then
-    echo "Stopping the NPU-only server — the model needs its port."
-    search_down
-    podman stop -t "$HFS_GRACE" "$HFS_NPU_ONLY_CONTAINER" >/dev/null
+    if server_serves_alone "$CONTAINER_NAME"; then
+        echo "Stopping the server that runs without a checkpoint — the model needs its port."
+        search_down
+        podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
+    else
+        exec "$SCRIPT_DIR/status.sh"
+    fi
 fi
 
 # The container name must be free: podman refuses a --rm run whose name is

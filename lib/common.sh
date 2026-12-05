@@ -110,11 +110,20 @@ server_setting() {
 # published to the machine.
 HFS_SEARCH_CONTAINER="halogen-search"
 
-# HFS_NPU_ONLY_CONTAINER — the server running the NPU's small models with no
-# big checkpoint loaded. It answers on the same port a full model uses, so
-# only one of the two runs at a time: ./npu.sh serve starts it, ./run.sh takes
-# the port back.
-HFS_NPU_ONLY_CONTAINER="halogen-npu"
+# server_serves_alone <container> — the running server was started with the
+# NPU's small models and no big checkpoint. One server, one port, one name:
+# the checkpoint is a slot in it, and this says whether that slot is filled.
+server_serves_alone() {
+    podman inspect "$1" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+        | grep -q '^_hg_npu_alone=1$'
+}
+
+# host_memory_gib — what the host can give a start right now, in GiB. The NPU's
+# models pin their files in host memory, and pinned memory cannot be swapped,
+# so this is the number a start of theirs is measured against.
+host_memory_gib() {
+    awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' /proc/meminfo 2>/dev/null
+}
 
 # HFS_SEARCH_MIN_VERSION — the first Halogen Flash release that answers
 # searches at all (its release notes call it "opt-in web search"). Older

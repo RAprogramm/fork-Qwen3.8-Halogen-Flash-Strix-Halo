@@ -66,6 +66,12 @@ case "$cmd" in
         ;;
     inspect)
         echo "HALOGEN_IMAGE_VERSION=0.21.0"
+        # A state line carrying "alone" as its fourth field marks a server
+        # started without a checkpoint, the way the real one carries the env.
+        for a in "$@"; do
+            [ -f "$FAKE_PODMAN_STATE" ] &&
+                awk -v n="$a" '$1==n && $4=="alone"{print "_hg_npu_alone=1"}' "$FAKE_PODMAN_STATE"
+        done
         ;;
     stop)
         name="${@: -1}"
