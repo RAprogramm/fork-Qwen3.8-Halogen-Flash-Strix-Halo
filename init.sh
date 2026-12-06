@@ -78,7 +78,7 @@ if [ "$ready" -eq 1 ]; then
 elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
     # Setup is incomplete and the tools are here: run ./setup.sh detached.
     # It answers its own prompts with their defaults on EOF stdin.
-    if pgrep -f "$SCRIPT_DIR/setup.sh" >/dev/null 2>&1; then
+    if setup_running; then
         echo "Setup is already running. Watch: /halogen status"
     else
         # The log lives at machine level, where a plugin update cannot reach it.

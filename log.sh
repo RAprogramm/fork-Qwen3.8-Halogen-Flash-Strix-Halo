@@ -24,10 +24,7 @@ for arg in "$@"; do
     esac
 done
 
-if ! have podman; then
-    echo "Error: podman is needed." >&2
-    exit 1
-fi
+require_podman
 
 if ! key="$(running_model_key)"; then
     echo "No model is running, so there is nothing to watch. Start one with ./run.sh or ./use.sh <model>." >&2

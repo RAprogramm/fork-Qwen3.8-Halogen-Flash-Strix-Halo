@@ -124,11 +124,11 @@ quant_files_on_disk() {
 # volume leaving w4b has no further use for it.
 legacy_files_on_disk() {
     local f
-    for f in "$HF_LEGACY_CHECKPOINT_FILE" "$HF_LEGACY_OVERLAY_FILE" "$HF_SPEED_OVERLAY_FILE"; do
+    while IFS= read -r f; do
         if [[ -f "$MODELS_DIR/$f" ]]; then
             printf '%s\n' "$MODELS_DIR/$f"
         fi
-    done
+    done < <(legacy_quant_files)
 }
 
 # stop_and_delete <file>... — stop the server if it runs, then delete the

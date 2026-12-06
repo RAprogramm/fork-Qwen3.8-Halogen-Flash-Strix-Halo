@@ -14,10 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
 
-if ! have podman; then
-    echo "Error: podman not found." >&2
-    exit 1
-fi
+require_podman
 
 labels=""
 for key in "${MODEL_KEYS[@]}"; do

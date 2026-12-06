@@ -29,7 +29,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 hfs_init_colors
-have podman || err "podman is needed."
+require_podman
 
 MANIFEST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/halogen-flash/npu-manifest.txt"
 MANIFEST_CACHE_IMAGE="${XDG_CACHE_HOME:-$HOME/.cache}/halogen-flash/npu-manifest.image"

@@ -130,7 +130,7 @@ for key in "${MODEL_KEYS[@]}"; do
     unset -n c l i
 done
 is_model_key nosuchmodel && bad "an invented key was accepted" || ok "an invented key is rejected"
-spelled="$(grep -ln '\"halogen-flash\"\|"halogen-inkling"' "$ROOT"/*.sh | tr '\n' ' ')"
+spelled="$(grep -lnE '"halogen-flash"|"halogen-inkling"' "$ROOT"/*.sh | tr '\n' ' ')"
 [ -z "$spelled" ] && ok "no script outside the registry spells a container name" \
     || bad "container names spelled outside the registry: $spelled"
 grep -q 'CONTAINER_NAME=' "$ROOT/refresh.sh" \

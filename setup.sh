@@ -830,12 +830,12 @@ if [[ -f "$LEGACY_CK_PATH" ]]; then
         LEGACY_PROMPT="  Delete the w4b files now?"
     fi
     if ask_yes_no "$LEGACY_PROMPT" n; then
-        for legacy_f in "$HF_LEGACY_CHECKPOINT_FILE" "$HF_LEGACY_OVERLAY_FILE" "$HF_SPEED_OVERLAY_FILE"; do
+        while IFS= read -r legacy_f; do
             if [[ -f "$MODELS_DIR/$legacy_f" ]]; then
                 info "Deleting $legacy_f ($(du -sh "$MODELS_DIR/$legacy_f" | cut -f1))"
                 rm -f "$MODELS_DIR/$legacy_f"
             fi
-        done
+        done < <(legacy_quant_files)
         ok "Old model (w4b) deleted."
     elif (( BOTH_QUANTS == 1 )); then
         ok "Keeping the old model (w4b). The server uses v2."

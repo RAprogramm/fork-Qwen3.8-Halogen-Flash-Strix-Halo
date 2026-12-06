@@ -556,6 +556,25 @@ err()   { echo -e "\033[1;31m[ERR ]\033[0m  $*" >&2; exit 1; }
 
 have() { command -v "$1" &>/dev/null; }
 
+# require_podman — stop with one line when podman is missing. Every script
+# that talks to containers asks the same way.
+require_podman() {
+    have podman || err "podman is needed. Run ./setup.sh to install it."
+}
+
+# setup_running — an interactive setup.sh is working right now. Reports look
+# at this instead of each keeping its own pgrep.
+setup_running() {
+    pgrep -f "$HFS_ROOT/setup.sh" >/dev/null 2>&1
+}
+
+# legacy_quant_files — the deprecated w4b era's files: the checkpoint, its
+# quality sidecar, and the speed overlay only w4b reads. Everything a volume
+# leaving w4b has no further use for.
+legacy_quant_files() {
+    printf '%s\n' "$HF_LEGACY_CHECKPOINT_FILE" "$HF_LEGACY_OVERLAY_FILE" "$HF_SPEED_OVERLAY_FILE"
+}
+
 # grub_rebuild_cmd — the command that rebuilds grub.cfg on this distro, read
 # from /etc/os-release so every caller names the same one. Debian/Ubuntu ship
 # update-grub; Fedora's family builds grub2.cfg; Arch ships grub-mkconfig

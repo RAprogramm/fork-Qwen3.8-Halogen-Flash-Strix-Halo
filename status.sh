@@ -40,7 +40,7 @@ fi
 
 if [ -z "$name" ]; then
     echo "Halogen Flash — ${C_YELLOW}not running${C_OFF}."
-    if pgrep -f "$SCRIPT_DIR/setup.sh" >/dev/null 2>&1; then
+    if setup_running; then
         got="$(du -sh "$(model_dir "${MODEL_KEYS[0]}")" 2>/dev/null | cut -f1 || true)"
         echo "Setup is downloading now${got:+, $got on disk so far}. Watch again in a while."
     elif [ ! -f "$SCRIPT_DIR/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then

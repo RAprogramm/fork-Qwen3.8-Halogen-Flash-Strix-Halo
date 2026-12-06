@@ -20,7 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 SEARCH_IMAGE="docker.io/searxng/searxng:latest"
 
-have podman || err "podman is needed. Run ./setup.sh to install it."
+require_podman
 
 # model_container — the running model's service name; nothing printed and
 # exit 1 when no model runs. The server keeps one name in both shapes, so the
