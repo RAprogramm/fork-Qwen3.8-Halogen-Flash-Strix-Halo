@@ -68,7 +68,7 @@ echo "== pre-push hook (a bare origin and two clones in the sandbox)"
 [ -x "$ROOT/.githooks/pre-push" ] \
     && ok "the pre-push hook is runnable" || bad "the pre-push hook is missing or not executable"
 PP="$SANDBOX/push"
-git init -q --bare "$PP/origin"
+git init -q --bare -b main "$PP/origin"
 git init -q -b main "$PP/one"
 git -C "$PP/one" config user.email t@t
 git -C "$PP/one" config user.name t
