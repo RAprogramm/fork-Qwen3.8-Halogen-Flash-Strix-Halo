@@ -5,6 +5,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
+- add flint support and improve halogen model management
 - categorize the commands, generate the README table, automate the plugin bump
 - a tidy layout and a README that says what this fork is for
 - a pre-push hook that lands a push racing the changelog commit
