@@ -259,8 +259,7 @@ cmd_probe() {
     port="$(server_setting PORT)"
     key="$(server_setting HALOGEN_API_KEY)"
     [ -n "$port" ] || err "No config.env here. Run ./setup.sh first."
-    curl -sf -m 5 -H "Authorization: Bearer ${key:-none}" \
-        "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1 \
+    server_answers "$port" "$key" \
         || err "The server answers nothing on port $port. Start it first: ./run.sh"
     # The same rule every other report uses: what the server holds beside the
     # big model is what runs on the NPU, whatever /health calls the main one.
@@ -555,13 +554,9 @@ cmd_serve() {
     podman_container_exists "$name" && podman rm -f "$name" >/dev/null 2>&1
 
     local -a publish extra
-    if [ "$(server_setting BIND_HOST)" = "0.0.0.0" ]; then
-        publish=(-p "$port:8731")
-    else
-        publish=(-p "$(server_setting BIND_HOST):$port:8731")
-    fi
-    extra=(--device "$device" --device /dev/kfd --device /dev/dri --group-add keep-groups
-        --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1
+    publish_args publish
+    gpu_container_args extra
+    extra+=(--device "$device"
         -e "_hg_npu_alone=1" -e "HALOGEN_NPU_MODELS=$ids")
     [ -n "$key" ] && extra+=(-e "HALOGEN_API_KEY=$key")
     # The same memory floor config.env sets for a full start: the small models
@@ -574,8 +569,7 @@ cmd_serve() {
     # The container runs with --rm, so a start that dies leaves no container to
     # read logs from. podman writes them to this file instead, and the file
     # outlives the container.
-    log_file="$(start_log_dir)/serve-$(date +%Y-%m-%d-%H-%M-%S).log"
-    prune_start_logs "$(dirname "$log_file")"
+    log_file="$(new_start_log serve)"
     echo "Starting the server with the NPU models only — the big checkpoint stays on disk."
     echo "Everything the engine prints: $log_file"
     podman run -d --rm --name "$name" \
@@ -592,8 +586,7 @@ cmd_serve() {
     fi
 
     local deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
-    until curl -sf -m 3 -H "Authorization: Bearer ${key:-none}" \
-        "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; do
+    until server_answers "$port" "$key"; do
         if [ "$(date +%s)" -ge "$deadline" ]; then
             echo "Error: the NPU models did not answer within $(( ${READY_TIMEOUT:-300} / 60 )) minutes." >&2
             echo "Look: $log_file" >&2

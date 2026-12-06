@@ -123,12 +123,64 @@ server_setting() {
 # published to the machine.
 HFS_SEARCH_CONTAINER="halogen-search"
 
+# publish_args <out-array-name> — the port publish arguments. The engine
+# answers on 8731 inside the container, and BIND_HOST picks the interface the
+# host port binds to: 0.0.0.0 is every interface, any other address is that
+# one alone.
+publish_args() {
+    local -n hfs_publish_out="$1"
+    local port
+    port="$(server_setting PORT)"
+    if [ "$(server_setting BIND_HOST)" = "0.0.0.0" ]; then
+        hfs_publish_out+=(-p "$port:8731")
+    else
+        hfs_publish_out+=(-p "$(server_setting BIND_HOST):$port:8731")
+    fi
+}
+
+# gpu_container_args <out-array-name> — the device and isolation arguments
+# every engine container gets on this host: the GPU devices, the group that
+# opens them, and the relaxation a rootless GPU container needs. A model that
+# brings more devices adds them beside these.
+gpu_container_args() {
+    local -n hfs_gpu_out="$1"
+    hfs_gpu_out+=(--device /dev/kfd --device /dev/dri)
+    hfs_gpu_out+=(--group-add keep-groups)
+    hfs_gpu_out+=(--security-opt seccomp=unconfined)
+    hfs_gpu_out+=(--ipc=host)
+    hfs_gpu_out+=(--ulimit memlock=-1:-1)
+}
+
+# container_env <name> — the env of a container, one KEY=value per line, read
+# as data. Empty when podman or the container is gone.
+container_env() {
+    podman inspect "$1" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null
+}
+
 # server_without_checkpoint <container> — the running server was started with the
 # NPU's small models and no big checkpoint. One server, one port, one name:
 # the checkpoint is a slot in it, and this says whether that slot is filled.
 server_without_checkpoint() {
-    podman inspect "$1" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-        | grep -q '^_hg_npu_alone=1$'
+    container_env "$1" | grep -q '^_hg_npu_alone=1$'
+}
+
+# model_stop_name <container> <label> — how a model names itself while it is
+# being stopped. The same container holds two shapes, and saying the big
+# model's label while stopping the small models alone reads as a lie.
+model_stop_name() {
+    if server_without_checkpoint "$1"; then
+        printf '%s' "the server that runs without a checkpoint"
+    else
+        printf '%s' "$2"
+    fi
+}
+
+# stop_model <container> — stop one model container with the shared grace
+# period. The search service goes first: it borrows the model's network, and
+# podman refuses the stop while it lasts.
+stop_model() {
+    search_down
+    podman stop -t "$HFS_GRACE" "$1"
 }
 
 # host_memory_gib — what the host can give a start right now, in GiB. The NPU's
@@ -182,6 +234,19 @@ served_sidecars_line() {
     printf '%s' "$list"
 }
 
+# server_answers <port> [key] — the server answers /v1/models right now.
+server_answers() {
+    curl -sf -m 3 -H "Authorization: Bearer ${2:-none}" \
+        "http://127.0.0.1:${1}/v1/models" >/dev/null 2>&1
+}
+
+# server_first_model <port> [key] — the id the server's model list names
+# first. Empty when the server does not answer.
+server_first_model() {
+    curl -s -m 5 -H "Authorization: Bearer ${2:-none}" "http://127.0.0.1:${1}/v1/models" \
+        | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"][0]["id"])' 2>/dev/null || true
+}
+
 # HFS_LOG_DIR — where the engine's start logs live. Machine level, like the
 # config fallback: a plugin update replaces the script folder, and the log that
 # explains a failed start has to outlive it.
@@ -223,6 +288,16 @@ prune_start_logs() {
         rm -f "$f"
     done
     return 0
+}
+
+# new_start_log <prefix> — the file a start records itself in: machine level,
+# named with its moment, and the old ones pruned so the newest ten stay.
+# Prints the path.
+new_start_log() {
+    local file
+    file="$(start_log_dir)/$1-$(date +%Y-%m-%d-%H-%M-%S).log"
+    prune_start_logs "$(dirname "$file")"
+    printf '%s' "$file"
 }
 
 # plugin_gate_record — one enabled Halogen Flash plugin as "<id>\t<gate>", its
@@ -1107,6 +1182,37 @@ weights_remaining_gib() {
         fi
     done
     printf '%s\n' $(( (remaining + 1073741823) / 1073741824 ))
+}
+
+# download_gib_estimate <dir> <vision> <ck> — the GiB a download would fetch,
+# for a prompt: the live remaining size when it can be measured, otherwise the
+# quant's whole fresh-volume size.
+download_gib_estimate() {
+    local n
+    n="$(weights_remaining_gib "$1" "$2" "$3")"
+    if (( n == 0 )); then
+        n="$(quant_download_gib "$3")"
+    fi
+    printf '%s\n' "$n"
+}
+
+# print_weights_status <weights-check-output> — the listing behind a
+# weights_check: what is missing and what is short as warnings, what is
+# present as confirmations. One place, so every script reads the weights the
+# same way.
+print_weights_status() {
+    local st file detail
+    while read -r st file detail; do
+        case "$st" in
+            missing)    warn "missing:    $file" ;;
+            incomplete) warn "incomplete: $file ($detail)" ;;
+        esac
+    done <<<"$1"
+    while read -r st file detail; do
+        case "$st" in
+            ok|unverified) ok "present:    $file" ;;
+        esac
+    done <<<"$1"
 }
 
 # v2_installed [models-dir] — true when the v2 checkpoint is on disk and

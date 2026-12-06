@@ -54,7 +54,7 @@ if [ -z "$name" ]; then
 fi
 
 status=$(podman ps --format '{{.Status}}' --filter "name=^${name}$")
-version=$(podman inspect "$name" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | sed -n 's/^HALOGEN_IMAGE_VERSION=//p')
+version=$(container_env "$name" | sed -n 's/^HALOGEN_IMAGE_VERSION=//p')
 echo "${C_BOLD}Halogen Flash${C_OFF} — $label ($status)"
 printf '  %-12s%s\n' Version "${C_BOLD}${version:+$version · }port $PORT${C_OFF}"
 # The server itself answers /health and /metrics: context, vision, slots,

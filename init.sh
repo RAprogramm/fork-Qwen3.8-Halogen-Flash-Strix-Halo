@@ -82,8 +82,7 @@ elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
         echo "Setup is already running. Watch: /halogen status"
     else
         # The log lives at machine level, where a plugin update cannot reach it.
-        setup_log="$(start_log_dir)/setup-$(date +%Y-%m-%d-%H-%M-%S).log"
-        prune_start_logs "$(dirname "$setup_log")"
+        setup_log="$(new_start_log setup)"
         setsid nohup "$SCRIPT_DIR/setup.sh" </dev/null >"$setup_log" 2>&1 &
         if [ "$model_missing" -eq 1 ]; then
             echo "Starting the download of $first_label (~110 GiB) in the background."

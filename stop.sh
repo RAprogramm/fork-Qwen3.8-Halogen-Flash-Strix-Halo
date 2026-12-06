@@ -41,14 +41,8 @@ for key in "${MODEL_KEYS[@]}"; do
     declare -n label="MODEL_LABEL_$key"
     if podman_container_running "$container"; then
         found=1
-        # The same name holds two shapes, and only one of them is the big model:
-        # saying its label while stopping the small models alone reads as a lie.
-        if server_without_checkpoint "$container"; then
-            echo "Stopping the server that runs without a checkpoint..."
-        else
-            echo "Stopping $label..."
-        fi
-        podman stop -t "$HFS_GRACE" "$container"
+        echo "Stopping $(model_stop_name "$container" "$label")..."
+        stop_model "$container"
     elif podman_container_exists "$container"; then
         # A stopped leftover blocks ./run.sh (the name must be free);
         # ./run.sh itself points here, so clear it.

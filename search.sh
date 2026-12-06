@@ -37,8 +37,7 @@ model_container() {
 server_version() {
     local name
     name="$(model_container)" || return 0
-    podman inspect "$name" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-        | sed -n 's/^HALOGEN_IMAGE_VERSION=//p'
+    container_env "$name" | sed -n 's/^HALOGEN_IMAGE_VERSION=//p'
 }
 
 # search_supported — the running server knows the search feature. A server
@@ -200,8 +199,7 @@ cmd_test() {
     search_supported || err "Halogen Flash v$ver doesn't know about search yet. Update: ./refresh.sh --image latest, then restart."
     search_configured || err "Halogen Flash is not pointed at the service yet. Run ./search.sh install, then restart the server."
     podman_container_running "$HFS_SEARCH_CONTAINER" || err "The search service is stopped. Run ./search.sh start."
-    model=$(curl -s -m 5 -H "Authorization: Bearer ${key:-none}" "http://127.0.0.1:${port}/v1/models" \
-        | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"][0]["id"])' 2>/dev/null) || true
+    model="$(server_first_model "$port" "$key")"
     [ -n "$model" ] || err "The server did not answer. Check ./status.sh"
     curl -s -m 120 "http://127.0.0.1:${port}/v1/messages" \
         -H "Authorization: Bearer ${key:-none}" \

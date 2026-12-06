@@ -27,8 +27,7 @@ fi
 
 MODEL="$(server_setting HALOGEN_MODEL_ID)"
 if [ -z "$MODEL" ]; then
-    MODEL=$(curl -s -m 5 -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:${PORT}/v1/models" \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])' 2>/dev/null || true)
+    MODEL="$(server_first_model "$PORT" "$API_KEY")"
 fi
 if [ -z "$MODEL" ]; then
     echo "Can't tell which model the server answers with. Start it (./run.sh) and run ./claude-config.sh again."

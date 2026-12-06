@@ -1001,17 +1001,7 @@ if (( WEIGHTS_RC == 0 )); then
     ok "Weights present and the expected size in $MODELS_DIR."
 else
     echo "  Some weights missing:"
-    while read -r st file detail; do
-        case "$st" in
-            missing)    warn "missing:    $file" ;;
-            incomplete) warn "incomplete: $file ($detail)" ;;
-        esac
-    done <<<"$WEIGHTS_STATUS"
-    while read -r st file detail; do
-        case "$st" in
-            ok|unverified) ok "present:    $file" ;;
-        esac
-    done <<<"$WEIGHTS_STATUS"
+    print_weights_status "$WEIGHTS_STATUS"
     echo ""
     if [[ "$VISION_FLAG" != "1" ]]; then
         echo "  Vision is off, so its sidecar (0.84 GiB) and the unused speed"
@@ -1025,10 +1015,7 @@ else
     fi
     # Quote what this download actually fetches: files already on disk at the
     # right size (the shared lookup table, the vision sidecar) are not in it.
-    REMAINING_GIB="$(weights_remaining_gib "$MODELS_DIR" "$VISION_FLAG" "$CHECKPOINT_FILE")"
-    if (( REMAINING_GIB == 0 )); then
-        REMAINING_GIB="$QUANT_DOWNLOAD_GIB"
-    fi
+    REMAINING_GIB="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CHECKPOINT_FILE")"
     if ask_yes_no "  Download the missing weights now (~${REMAINING_GIB} GiB)?" y; then
         # Re-check space: the gate above ran before the image pull.
         avail="$(disk_avail_gib "$MODELS_DIR" 2>/dev/null)" || avail=""
@@ -1131,10 +1118,7 @@ echo ""
 if [[ "$WEIGHTS_READY" == "true" ]]; then
 echo "  Start the server with ./run.sh. The first start takes a few minutes."
 else
-SUMMARY_REMAINING="$(weights_remaining_gib "$MODELS_DIR" "$VISION_FLAG" "$CHECKPOINT_FILE")"
-if (( SUMMARY_REMAINING == 0 )); then
-SUMMARY_REMAINING="$QUANT_DOWNLOAD_GIB"
-fi
+SUMMARY_REMAINING="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CHECKPOINT_FILE")"
 echo "  Run ./run.sh to download the model (~${SUMMARY_REMAINING} GiB)."
 fi
 echo ""

@@ -83,12 +83,8 @@ for key in "${MODEL_KEYS[@]}"; do
     declare -n other="MODEL_CONTAINER_$key"
     declare -n other_label="MODEL_LABEL_$key"
     if podman_container_running "$other"; then
-        if server_without_checkpoint "$other"; then
-            echo "Stopping the server that runs without a checkpoint — $label needs its port..."
-        else
-            echo "Stopping $other_label..."
-        fi
-        podman stop -t "$HFS_GRACE" "$other"
+        echo "Stopping $(model_stop_name "$other" "$other_label") — $label needs its port..."
+        stop_model "$other"
     elif podman_container_exists "$other"; then
         echo "Removing stopped $other_label..."
         podman rm "$other"
@@ -100,8 +96,7 @@ done
 # detached, so nothing is left to read a terminal: everything the engine prints
 # goes to a start log instead. The container runs with --rm, so a start that
 # dies takes the container with it, and this file is what is left to read.
-START_LOG="$(start_log_dir)/start-$(date +%Y-%m-%d-%H-%M-%S).log"
-prune_start_logs "$(dirname "$START_LOG")"
+START_LOG="$(new_start_log start)"
 setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >"$START_LOG" 2>&1 &
 START_PID=$!
 
@@ -110,7 +105,7 @@ echo "Everything the engine prints: $START_LOG"
 API_KEY="$(server_setting HALOGEN_API_KEY)"
 PORT="$(server_setting PORT)"
 deadline=$(( $(date +%s) + READY_TIMEOUT ))
-while ! curl -sf -m 3 -H "Authorization: Bearer ${API_KEY:-none}" "http://127.0.0.1:${PORT}/v1/models" >/dev/null 2>&1; do
+while ! server_answers "$PORT" "$API_KEY"; do
     # A start that has already given up is not a slow one. Its own last lines
     # name the reason, and reading them now beats waiting ten minutes for an
     # answer that cannot arrive.

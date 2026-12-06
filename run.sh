@@ -96,6 +96,9 @@ if [[ "$BIND_HOST" != "0.0.0.0" && "$BIND_HOST" != "127.0.0.1" ]]; then
     fi
 fi
 
+PUBLISH=()
+publish_args PUBLISH
+
 # Value ranges — same rules setup.sh enforces, for a hand-edited config
 if (( 10#$PORT < 1024 || 10#$PORT > 65535 )); then
     echo "Error: PORT must be between 1024 and 65535 (root ports 1-1023 are never used), got '$PORT' in config.env." >&2
@@ -111,17 +114,6 @@ fi
 if [[ -n "${HALOGEN_KV_POOL_POSITIONS:-}" ]] && (( 10#$HALOGEN_KV_POOL_POSITIONS < 1 )); then
     echo "Error: HALOGEN_KV_POOL_POSITIONS must be at least 1, got '$HALOGEN_KV_POOL_POSITIONS' in config.env." >&2
     exit 1
-fi
-
-# The engine port has no authentication and is never published. The API port
-# is fixed at 8731 inside the container and mapped to $PORT on the host;
-# HALOGEN_API_KEY, when set, is what protects that port. BIND_HOST picks the
-# interface the host port is bound to: 0.0.0.0 is every interface, any other
-# address is that one alone.
-if [[ "$BIND_HOST" == "0.0.0.0" ]]; then
-    PUBLISH=(-p "$PORT:8731")
-else
-    PUBLISH=(-p "$BIND_HOST:$PORT:8731")
 fi
 
 # ── Registry models other than the main one ──────────────────────────────────
@@ -144,8 +136,7 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         declare -n r_container="MODEL_CONTAINER_$running_key"
         if podman_container_running "$r_container"; then
             echo "Stopping the running model: $m_label needs the same port."
-            search_down
-            podman stop -t "$HFS_GRACE" "$r_container"
+            stop_model "$r_container"
         fi
         unset -n r_container
     done
@@ -160,10 +151,11 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         m_extra+=(-e "HALOGEN_API_KEY=$HALOGEN_API_KEY")
     fi
     extra_env_args "${HALOGEN_EXTRA_ENV:-}" m_extra
+    m_gpu=()
+    gpu_container_args m_gpu
     exec podman run --rm --name "$m_container" \
       "${PUBLISH[@]}" \
-      --device /dev/kfd --device /dev/dri --group-add keep-groups \
-      --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
+      "${m_gpu[@]}" \
       -e "HALOGEN_CTX=$m_ctx" \
       "${m_extra[@]}" \
       -v "$m_dir:/models:ro" \
@@ -180,9 +172,8 @@ CONTAINER_NAME="$MODEL_CONTAINER_qwen"
 take_port_from_running_server() {
     podman_container_running "$CONTAINER_NAME" || return 0
     if server_without_checkpoint "$CONTAINER_NAME"; then
-        echo "Stopping the server that runs without a checkpoint — the model needs its port."
-        search_down
-        podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
+        echo "Stopping $(model_stop_name "$CONTAINER_NAME" "$MODEL_LABEL_qwen") — the model needs its port."
+        stop_model "$CONTAINER_NAME" >/dev/null
     else
         exec "$SCRIPT_DIR/status.sh"
     fi
@@ -234,17 +225,7 @@ WEIGHTS_RC=0
 WEIGHTS_STATUS="$(weights_check "$MODELS_DIR" "$VISION_FLAG" auto "$CK_BASE" 2>/dev/null)" || WEIGHTS_RC=$?
 if (( WEIGHTS_RC != 0 )); then
     warn "Some weights missing in $MODELS_DIR:"
-    while read -r st file detail; do
-        case "$st" in
-            missing)    warn "missing:    $file" ;;
-            incomplete) warn "incomplete: $file ($detail)" ;;
-        esac
-    done <<<"$WEIGHTS_STATUS"
-    while read -r st file detail; do
-        case "$st" in
-            ok|unverified) ok "present:    $file" ;;
-        esac
-    done <<<"$WEIGHTS_STATUS"
+    print_weights_status "$WEIGHTS_STATUS"
     echo ""
     echo "  A download resumes from what is already on disk. The engine's own"
     echo "  HALOGEN_DOWNLOAD fetches a MISSING checkpoint on start, but it"
@@ -252,10 +233,7 @@ if (( WEIGHTS_RC != 0 )); then
     echo ""
     # Quote what this download actually fetches: files already on disk at the
     # right size (the shared lookup table, the vision sidecar) are not in it.
-    DOWNLOAD_GIB="$(weights_remaining_gib "$MODELS_DIR" "$VISION_FLAG" "$CK_BASE")"
-    if (( DOWNLOAD_GIB == 0 )); then
-        DOWNLOAD_GIB="$(quant_download_gib "$CK_BASE")"
-    fi
+    DOWNLOAD_GIB="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CK_BASE")"
     if [[ ! -t 0 ]]; then
         # No terminal (a detached or scripted start): never answer the
         # download prompt on the user's behalf — a gigabyte-sized download
@@ -274,10 +252,7 @@ if (( WEIGHTS_RC != 0 )); then
             if (( WEIGHTS_RC == 0 )); then
                 ok "Weights ready."
             else
-                DOWNLOAD_GIB="$(weights_remaining_gib "$MODELS_DIR" "$VISION_FLAG" "$CK_BASE")"
-                if (( DOWNLOAD_GIB == 0 )); then
-                    DOWNLOAD_GIB="$(quant_download_gib "$CK_BASE")"
-                fi
+                DOWNLOAD_GIB="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CK_BASE")"
                 warn "The download finished but the check still reports a problem."
                 warn "The engine may fail; re-run ./run.sh to resume, or ./refresh.sh."
             fi
@@ -308,11 +283,7 @@ fi
 
 # Build the image args
 CMD=(podman run --rm --name "$CONTAINER_NAME")
-CMD+=(--device /dev/kfd --device /dev/dri)
-CMD+=(--group-add keep-groups)
-CMD+=(--security-opt seccomp=unconfined)
-CMD+=(--ipc=host)
-CMD+=(--ulimit memlock=-1:-1)
+gpu_container_args CMD
 CMD+=("${PUBLISH[@]}")
 CMD+=(-e "HALOGEN_DOWNLOAD=$HF_REPO_ID")
 CMD+=(-v "$MODELS_DIR:/models")
@@ -494,8 +465,7 @@ search_up_beside "$CONTAINER_NAME" &
 # Run in foreground. With --log, everything the engine prints is also kept in
 # a file — the whole story for anyone debugging a bad start.
 if [[ "$LOG" == "true" ]]; then
-    LOG_FILE="$(start_log_dir)/run-$(date +%Y-%m-%d-%H-%M-%S).log"
-    prune_start_logs "$(dirname "$LOG_FILE")"
+    LOG_FILE="$(new_start_log run)"
     info "Also writing output to: $LOG_FILE"
     status=0
     "${CMD[@]}" 2>&1 | tee "$LOG_FILE" &
