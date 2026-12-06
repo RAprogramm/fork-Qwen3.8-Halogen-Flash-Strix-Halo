@@ -147,7 +147,7 @@ fi
 echo "== machine-level config fallback"
 FALLBACK_HOME="$SANDBOX/fbhome"
 mkdir -p "$FALLBACK_HOME/.config/halogen-flash" "$SANDBOX/nocfg/lib"
-cp "$ROOT/lib/common.sh" "$SANDBOX/nocfg/lib/"
+cp -r "$ROOT/lib/." "$SANDBOX/nocfg/lib/"
 printf 'PORT=7777\n' > "$FALLBACK_HOME/.config/halogen-flash/config.env"
 fb_port=$(HOME="$FALLBACK_HOME" bash -c ". '$SANDBOX/nocfg/lib/common.sh'; server_setting PORT")
 [ "$fb_port" = "7777" ] && ok "server_setting falls back to the machine config" || bad "fallback port wrong: $fb_port"
