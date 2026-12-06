@@ -5,6 +5,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
+- a tidy layout and a README that says what this fork is for
 - a pre-push hook that lands a push racing the changelog commit
 - run every check from one script before a commit lands
 - add a serve command to the plugin for the small models alone
