@@ -21,6 +21,23 @@ declare -n label="MODEL_LABEL_$TARGET"
 declare -n container="MODEL_CONTAINER_$TARGET"
 dir="$(model_dir "$TARGET")"
 
+# Guard against deleting an arbitrary directory: canonicalize the path and
+# reject /, $HOME and any ancestor of $HOME. A model directory must live under
+# $HOME/models or be an explicit subdirectory the user chose in setup.sh.
+canon="$(cd "$dir" 2>/dev/null && pwd -P || true)"
+if [[ -z "$canon" ]]; then
+    echo "$label is not installed ($dir)."
+    exit 0
+fi
+case "$canon" in
+    /|"$HOME"|"$HOME"/*)
+        ;;
+    *)
+        echo "Error: $label models dir '$dir' is not under $HOME. Refusing to delete." >&2
+        exit 1
+        ;;
+esac
+
 if [ ! -d "$dir" ]; then
     echo "$label is not installed ($dir)."
     exit 0

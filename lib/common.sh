@@ -67,10 +67,17 @@ MODEL_CTX_qwen=""
 MODEL_CTX_inkling="524288"
 
 model_dir() { # <key> — the folder the model's files live in
-    local v=""
-    case "$1" in
+    local key="$1" v="" src
+    # The environment wins over the config file:
+    #   MODELS_DIR=/somewhere ./run.sh
+    # overrides what setup.sh wrote for this start.
+    if [[ -n "${MODELS_DIR+x}" && -n "${MODELS_DIR:-}" && "$key" == "qwen" ]]; then
+        printf '%s' "$MODELS_DIR"
+        return 0
+    fi
+    case "$key" in
         qwen)
-            local src="$HFS_ROOT/config.env"
+            src="$HFS_ROOT/config.env"
             [ -f "$src" ] || src="$HFS_CONFIG_FALLBACK"
             [ -f "$src" ] && v=$(grep -m1 '^MODELS_DIR=' "$src" | cut -d= -f2-)
             [ -n "$v" ] || v="$HOME/models/halogen-models"
@@ -92,17 +99,23 @@ is_model_key() { # <key> — true when the registry knows this model
 HFS_GRACE=60
 
 # server_setting <KEY> [default] — one value from config.env, read as data
-# (never executed). config.env is the only source: run.sh refuses to start
-# without it, so a running server always has its port and key there. With no
-# config.env and no default, the answer is empty and the caller says the
-# server is not set up.
+# (never executed). The environment wins over the config file:
+#   PORT=9999 ./run.sh
+# overrides what setup.sh wrote for this start. config.env is otherwise the
+# only source: run.sh refuses to start without it, so a running server always
+# has its port and key there. With no config.env and no default, the answer is
+# empty and the caller says the server is not set up.
 server_setting() {
-    local v="" src="$HFS_ROOT/config.env"
+    local key="$1" default="${2:-}" v="" src="$HFS_ROOT/config.env"
+    if [[ -n "${!key+x}" && -n "${!key:-}" ]]; then
+        printf '%s' "${!key}"
+        return 0
+    fi
     [ -f "$src" ] || src="$HFS_CONFIG_FALLBACK"
     if [ -f "$src" ]; then
-        v=$(grep -m1 "^$1=" "$src" | cut -d= -f2- || true)
+        v=$(grep -m1 "^$key=" "$src" | cut -d= -f2- || true)
     fi
-    printf '%s' "${v:-${2:-}}"
+    printf '%s' "${v:-$default}"
 }
 
 # HFS_SEARCH_CONTAINER — the local search service (SearXNG) behind Halogen
@@ -177,11 +190,19 @@ HFS_LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/halogen-flash/logs"
 # start_log_dir — the folder a start writes its log to, created on the way. When
 # the state folder cannot be written, the temporary folder takes the log: a start
 # with nowhere to record itself is worse than a log in an unusual place.
+# Start logs can carry the full API key, so the folder and any new files are
+# kept owner-only (0700 / 0600): no other local user can read them.
 start_log_dir() {
-    if mkdir -p "$HFS_LOG_DIR" 2>/dev/null && [ -w "$HFS_LOG_DIR" ]; then
+    local old_umask
+    old_umask="$(umask)"
+    if mkdir -p "$HFS_LOG_DIR" 2>/dev/null; then
+        chmod 700 "$HFS_LOG_DIR" 2>/dev/null || true
+        umask 077
         printf '%s' "$HFS_LOG_DIR"
+        umask "$old_umask"
         return 0
     fi
+    umask "$old_umask"
     printf '%s' "${TMPDIR:-/tmp}"
 }
 

@@ -145,6 +145,7 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         declare -n r_container="MODEL_CONTAINER_$running_key"
         if podman_container_running "$r_container"; then
             echo "Stopping the running model: $m_label needs the same port."
+            search_down
             podman stop -t "$HFS_GRACE" "$r_container"
         fi
         unset -n r_container
@@ -155,16 +156,52 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         podman pull "$m_image"
     fi
     echo "Starting $m_label: context $m_ctx, weights $m_dir."
+    m_extra=()
+    if [[ -n "${HALOGEN_API_KEY:-}" ]]; then
+        m_extra+=(-e "HALOGEN_API_KEY=$HALOGEN_API_KEY")
+    fi
+    if [[ -n "${HALOGEN_EXTRA_ENV:-}" ]]; then
+        for pair in $HALOGEN_EXTRA_ENV; do
+            m_extra+=(-e "$pair")
+        done
+    fi
     exec podman run --rm --name "$m_container" \
       "${PUBLISH[@]}" \
       --device /dev/kfd --device /dev/dri --group-add keep-groups \
       --security-opt seccomp=unconfined --ipc=host --ulimit memlock=-1:-1 \
       -e "HALOGEN_CTX=$m_ctx" \
+      "${m_extra[@]}" \
       -v "$m_dir:/models:ro" \
       "$m_image"
 fi
 
 CONTAINER_NAME="$MODEL_CONTAINER_qwen"
+
+# A bare start while the main model already answers is a question, not a
+# restart: show the status instead of starting anything. This must run before
+# the weights pre-flight, otherwise a bare start can offer a download before
+# it shows status. It applies only to a truly bare invocation: no model key,
+# no --log, no --lowvram.
+if [[ "$MODEL_KEY" == "${MODEL_KEYS[0]}" && "$LOG" == "false" && "$LOWVRAM" == "false" ]]; then
+    if podman_container_running "$CONTAINER_NAME"; then
+        if server_without_checkpoint "$CONTAINER_NAME"; then
+            echo "Stopping the server that runs without a checkpoint — the model needs its port."
+            search_down
+            podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
+        else
+            exec "$SCRIPT_DIR/status.sh"
+        fi
+    fi
+
+    # The small models served alone hold this same port, so the side that runs
+    # without a checkpoint steps aside here: the search service borrows its
+    # network and would otherwise refuse the stop.
+    if [[ -n "${HFS_NPU_ONLY_CONTAINER:-}" ]] && podman_container_running "${HFS_NPU_ONLY_CONTAINER:-}"; then
+        echo "Stopping the NPU-only server — the model needs its port."
+        search_down
+        podman stop -t "$HFS_GRACE" "${HFS_NPU_ONLY_CONTAINER:-}" >/dev/null
+    fi
+fi
 
 if [[ ! -d "$MODELS_DIR" ]]; then
     echo "Error: weights directory not found: $MODELS_DIR" >&2
@@ -425,13 +462,14 @@ echo ""
 echo "  Endpoint:  http://$DISPLAY_HOST:$PORT/v1/chat/completions"
 echo "  Health:    http://$DISPLAY_HOST:$PORT/health"
 if [[ -n "${HALOGEN_API_KEY:-}" ]]; then
-echo "  API key:   $HALOGEN_API_KEY"
-echo "  Clients send it as   Authorization: Bearer $HALOGEN_API_KEY"
-echo "                   or  x-api-key: $HALOGEN_API_KEY"
+    masked="$(printf '%s' "$HALOGEN_API_KEY" | sed 's/./*/g' | cut -c1-20)…${HALOGEN_API_KEY: -4}"
+    echo "  API key:   $masked"
+    echo "  Clients send it as   Authorization: Bearer <key>"
+    echo "                   or  x-api-key: <key>"
 elif [[ "$BIND_HOST" != "127.0.0.1" ]]; then
-echo ""
-echo "  NOTE: UNAUTHENTICATED. Anyone who can reach $DISPLAY_HOST can use this server."
-echo "  ./refresh.sh offers to add an API key."
+    echo ""
+    echo "  NOTE: UNAUTHENTICATED. Anyone who can reach $DISPLAY_HOST can use this server."
+    echo "  ./refresh.sh offers to add an API key."
 fi
 echo ""
 echo "  Stop:      Ctrl + C"
@@ -453,6 +491,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A bare start runs podman in the foreground, not with exec: the container must
+# stay stoppable by stop.sh. Forward SIGTERM/SIGINT to it so stopping run.sh
+# stops the model instead of leaving an orphaned container behind.
+if [[ -z "${PODMAN_CHILD_PID:-}" ]]; then
+    forward_to_container() {
+        local sig="$1"
+        if [[ -n "${PODMAN_CHILD_PID:-}" ]] && kill -0 "$PODMAN_CHILD_PID" 2>/dev/null; then
+            kill -"$sig" "$PODMAN_CHILD_PID" 2>/dev/null || true
+        fi
+    }
+    term_handler() { forward_to_container TERM; }
+    int_handler()  { forward_to_container INT; }
+    trap term_handler TERM
+    trap int_handler INT
+fi
+
 # The search service borrows the model's network namespace, so it can only start
 # once this container is up — and it has to be up before the model finishes
 # loading, because the server asks for it once. It waits in the background while
@@ -466,12 +520,16 @@ if [[ "$LOG" == "true" ]]; then
     prune_start_logs "$(dirname "$LOG_FILE")"
     info "Also writing output to: $LOG_FILE"
     status=0
-    "${CMD[@]}" 2>&1 | tee "$LOG_FILE" || status=$?
+    "${CMD[@]}" 2>&1 | tee "$LOG_FILE" &
+    PODMAN_CHILD_PID=$!
+    wait "$PODMAN_CHILD_PID" || status=$?
     echo ""
     info "Log saved: $LOG_FILE"
     exit "$status"
 fi
 
 status=0
-"${CMD[@]}" || status=$?
+"${CMD[@]}" &
+PODMAN_CHILD_PID=$!
+wait "$PODMAN_CHILD_PID" || status=$?
 exit "$status"

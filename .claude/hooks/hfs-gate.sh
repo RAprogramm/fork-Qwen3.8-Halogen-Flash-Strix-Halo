@@ -13,13 +13,6 @@ set -uo pipefail
 # When installed as a plugin, the scripts run from the plugin's own copy;
 # HALOGEN_REPO_DIR (written by ./claude-config.sh) points at the real repo.
 ROOT="${HALOGEN_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-if [ ! -f "$ROOT/lib/common.sh" ]; then
-    printf '%s' "The recorded Halogen Flash folder is missing: $ROOT. Run /halogen init from the repo folder." | python3 -c 'import json,sys; msg=sys.stdin.read().strip() or "(no output)"; print(json.dumps({"decision":"block","reason":msg,"suppressOriginalPrompt":True}))'
-    exit 0
-fi
-# shellcheck source=../../lib/common.sh
-. "$ROOT/lib/common.sh"
-first_model="${MODEL_KEYS[0]}"
 
 input=$(cat)
 prompt=$(printf '%s' "$input" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("prompt",""))' 2>/dev/null)
@@ -34,11 +27,21 @@ case "$prompt" in
 esac
 cmd="${cmd#"${cmd%%[![:space:]]*}"}"
 
+# Only /halogen prompts need the repo scripts. If the recorded folder is missing,
+# block only the /halogen command — not an ordinary chat prompt.
+if [ ! -f "$ROOT/lib/common.sh" ]; then
+    printf '%s' "The recorded Halogen Flash folder is missing: $ROOT. Run /halogen init from the repo folder." | python3 -c 'import json,sys; msg=sys.stdin.read().strip() or "(no output)"; print(json.dumps({"decision":"block","reason":msg,"suppressOriginalPrompt":True}))'
+    exit 0
+fi
+# shellcheck source=../../lib/common.sh
+. "$ROOT/lib/common.sh"
+first_model="${MODEL_KEYS[0]}"
+
 # One prompt reaches two copies of this script: the repo registers it in
 # .claude/settings.json, and an installed plugin registers a snapshot of its
 # own. Answering twice is wrong — a restart would take the model down twice —
-# so one copy always leaves the prompt to the other, and the marker line is how
-# a copy says it knows how to leave.
+# so one copy always leaves the prompt to the other. The marker line tells a
+# copy how to leave.
 # gate-defers-inside-repo
 #
 # The plugin copy leaves the prompt when it was sent from the repo folder and

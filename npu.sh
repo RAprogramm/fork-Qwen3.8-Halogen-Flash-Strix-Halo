@@ -32,23 +32,31 @@ hfs_init_colors
 have podman || err "podman is needed."
 
 MANIFEST_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/halogen-flash/npu-manifest.txt"
+MANIFEST_CACHE_IMAGE="${XDG_CACHE_HOME:-$HOME/.cache}/halogen-flash/npu-manifest.image"
 UPSTREAM_RAW="https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/main/deploy/host"
 
 # manifest — the image's own list of sidecar models and the files each needs.
 # Cached: reading it means starting a throwaway container out of the image.
+# The cache is tied to the image ID/digest: changing HALOGEN_IMAGE invalidates
+# it so check/fetch/list never use a stale manifest from another image.
 manifest() {
-    if [ ! -s "$MANIFEST_CACHE" ] || [ "${HFS_NPU_REFRESH:-0}" = "1" ]; then
-        local image
-        image="$(server_setting HALOGEN_IMAGE)"
-        [ -n "$image" ] || err "No image in config.env. Run ./setup.sh first."
+    local image cache_image
+    image="$(server_setting HALOGEN_IMAGE)"
+    [ -n "$image" ] || err "No image in config.env. Run ./setup.sh first."
+    cache_image="$(podman image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)"
+    if [ -z "$cache_image" ]; then
+        err "The image $image is not on this machine. Pull it first: podman pull $image"
+    fi
+    if [ ! -s "$MANIFEST_CACHE" ] \
+        || [ "${HFS_NPU_REFRESH:-0}" = "1" ] \
+        || [ "$(cat "$MANIFEST_CACHE_IMAGE" 2>/dev/null || true)" != "$cache_image" ]; then
         # Reading the manifest means starting a throwaway container out of the
         # image. A report command must not pull a multi-gigabyte image to answer,
         # so the image has to be on this machine already.
-        podman image exists "$image" 2>/dev/null \
-            || err "The image $image is not on this machine. Pull it first: podman pull $image"
         mkdir -p "$(dirname "$MANIFEST_CACHE")"
         podman run --rm --pull=never --network none --entrypoint /bin/cat \
             "$image" /opt/halogen/npu/models.txt > "$MANIFEST_CACHE"
+        printf '%s' "$cache_image" > "$MANIFEST_CACHE_IMAGE"
     fi
     cat "$MANIFEST_CACHE"
 }
@@ -145,6 +153,20 @@ for mid in sel:
             todo.append((mid, d["repo"], d["rev"], path, size, sha))
         else:
             good += 1
+    # Even a same-size file can be corrupt: verify the checksum in check mode
+    # so a silently damaged file is not reported as complete.
+    if mode == "check":
+        for path, size, sha in d["files"]:
+            dest = os.path.join(target, mid, path)
+            if os.path.exists(dest):
+                h = hashlib.sha256()
+                with open(dest, "rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                if h.hexdigest() != sha:
+                    wrong += 1
+                    todo.append((mid, d["repo"], d["rev"], path, size, sha))
+                    print(f"  wrong checksum {mid}/{path}")
     state = "complete" if not (missing or wrong) else f"{missing} missing, {wrong} wrong"
     print(f"{mid:26s} {state:22s} {good}/{len(d['files'])} files · {gib(total(mid))}")
     if missing or wrong:
@@ -393,17 +415,39 @@ cmd_host_check() {
 }
 
 # cmd_host_install — clear both gates. Root only, idempotent, and it backs up
-# every file it touches before changing it.
+# every file it touches before changing it. Supports systemd-boot
+# (/etc/kernel/cmdline), grubby (Fedora/RHEL BLS entries), and GRUB
+# (/etc/default/grub) so the NPU gate is cleared on common distros too.
 cmd_host_install() {
     [ "$(id -u)" = "0" ] || err "Run it as root: sudo ./npu.sh host-install (or pkexec ./npu.sh host-install)."
     stamp() { date '+%H:%M:%S'; }
 
     echo "[$(stamp)] Kernel command line"
     local cl="/etc/kernel/cmdline"
-    if [ -f "$cl" ]; then
-        cp -a "$cl" "$cl.bak.$(date +%Y%m%d-%H%M%S)"
+
+    patch_amd_iommu() {
+        local f="$1"
+        cp -a "$f" "$f.bak.$(date +%Y%m%d-%H%M%S)"
+        sed -i -e 's/ amd_iommu=off / iommu.passthrough=1 /' \
+               -e 's/^amd_iommu=off/iommu.passthrough=1/' \
+               -e 's/amd_iommu=off$/iommu.passthrough=1/' "$f"
+    }
+
+    if have grubby; then
+        if grubby --info=ALL >/dev/null 2>&1; then
+            local all k
+            all="$(grubby --info=ALL 2>/dev/null || true)"
+            for k in $(printf '%s\n' "$all" | awk -F: '/^index=/{print $2}'); do
+                if grubby --info="$k" 2>/dev/null | grep -q 'amd_iommu=off'; then
+                    grubby --update-kernel="$k" --args='iommu.passthrough=1' 2>/dev/null \
+                        || patch_amd_iommu "$(grubby --info="$k" 2>/dev/null | awk -F= '/^kernel=/{print $2}')"
+                    echo "  grubby: added iommu.passthrough=1 to entry $k"
+                fi
+            done
+        fi
+    elif [ -f "$cl" ]; then
+        patch_amd_iommu "$cl"
         if grep -q 'amd_iommu=off' "$cl"; then
-            sed -i -e 's/ amd_iommu=off / iommu.passthrough=1 /' -e 's/^amd_iommu=off/iommu.passthrough=1/' -e 's/amd_iommu=off$/iommu.passthrough=1/' "$cl"
             echo "  amd_iommu=off replaced with iommu.passthrough=1 in $cl"
         elif ! grep -q 'iommu.passthrough=1' "$cl"; then
             printf ' iommu.passthrough=1' >> "$cl"
@@ -411,26 +455,33 @@ cmd_host_install() {
         else
             echo "  $cl already asks for passthrough"
         fi
+        local entries="/boot/loader/entries"
+        if [ -d "$entries" ] && grep -lq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
+            for f in "$entries"/*.conf; do
+                grep -q 'amd_iommu=off' "$f" || continue
+                patch_amd_iommu "$f"
+                echo "  patched $(basename "$f")"
+            done
+        fi
+    elif [ -f /etc/default/grub ]; then
+        if grep -q 'amd_iommu=off' /etc/default/grub; then
+            cp -a /etc/default/grub "/etc/default/grub.bak.$(date +%Y%m%d-%H%M%S)"
+            sed -i 's/\(^GRUB_CMDLINE_LINUX_DEFAULT="\)/\1iommu.passthrough=1 /' /etc/default/grub
+            echo "  iommu.passthrough=1 added to /etc/default/grub"
+        fi
+        local GRUB_REBUILD
+        case "$(cat /etc/os-release 2>/dev/null | awk -F= '/^ID=/{gsub(/"/,"");print $2}')" in
+            ubuntu|debian|arch) GRUB_REBUILD="update-grub" ;;
+            fedora|rhel|centos|rocky|almalinux) GRUB_REBUILD="grub2-mkconfig -o /boot/grub2/grub.cfg" ;;
+            *) if have update-grub; then GRUB_REBUILD="update-grub"; elif have grub2-mkconfig; then GRUB_REBUILD="grub2-mkconfig -o /boot/grub2/grub.cfg"; else GRUB_REBUILD="grub-mkconfig -o /boot/grub/grub.cfg"; fi ;;
+        esac
+        if have "$(awk '{print $1}' <<<"$GRUB_REBUILD")"; then
+            $GRUB_REBUILD 2>/dev/null && echo "  grub.cfg rebuilt" || warn "grub rebuild failed — run '$GRUB_REBUILD' by hand"
+        else
+            warn "no grub rebuild tool found — run '$GRUB_REBUILD' by hand"
+        fi
     else
-        echo "  no $cl here: this host sets its arguments elsewhere — set iommu.passthrough=1 by hand"
-    fi
-
-    # The installed entries are patched in place, not rebuilt: rebuilding them
-    # would also rewrite the initrd paths and the titles, and a boot entry is
-    # not the place to find out that a rebuild tool behaves differently.
-    local entries="/boot/loader/entries"
-    if [ -d "$entries" ] && grep -lq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
-        for f in "$entries"/*.conf; do
-            grep -q 'amd_iommu=off' "$f" || continue
-            cp -a "$f" "$f.bak.$(date +%Y%m%d-%H%M%S)"
-            sed -i -e 's/ amd_iommu=off / iommu.passthrough=1 /' -e 's/amd_iommu=off/iommu.passthrough=1/' "$f"
-            echo "  patched $(basename "$f")"
-        done
-    fi
-    if grep -rq 'amd_iommu=off' "$entries"/*.conf 2>/dev/null; then
-        echo "  ${C_RED}still present in a boot entry${C_OFF} — check the entries by hand before rebooting"
-    else
-        echo "  no boot entry asks for amd_iommu=off any more"
+        echo "  no systemd-boot, grubby or grub config found — set iommu.passthrough=1 by hand before rebooting"
     fi
 
     echo "[$(stamp)] Fabric clock unit"
@@ -463,6 +514,8 @@ cmd_serve() {
     [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
     device="$(npu_device)"
     [ -n "$device" ] || err "no NPU device to serve on. ./npu.sh host-check names the fix."
+    # The NPU-only server shares one port with every registry model, so any
+    # running model — not just the main one — must be noticed first.
     declare -n hfs_slot="MODEL_CONTAINER_${MODEL_KEYS[0]}"
     name="$hfs_slot"
     unset -n hfs_slot
@@ -473,6 +526,15 @@ cmd_serve() {
         fi
         err "A full model runs and holds port $(server_setting PORT). Run ./stop.sh first."
     fi
+    local key_running
+    for key_running in "${MODEL_KEYS[@]}"; do
+        declare -n r_container="MODEL_CONTAINER_$key_running"
+        declare -n r_label="MODEL_LABEL_$key_running"
+        if podman_container_running "$r_container"; then
+            err "The $r_label model ($r_container) already holds port $(server_setting PORT). Run ./stop.sh first."
+        fi
+        unset -n r_container r_label
+    done
     image="$(server_setting HALOGEN_IMAGE)"
     dir="$(model_dir "${MODEL_KEYS[0]}")"
     [ -d "$dir" ] || err "No weights folder at $dir."
@@ -530,6 +592,12 @@ cmd_serve() {
         "$image" all >/dev/null \
         || err "The server did not start. Look: $log_file"
 
+    # The engine asks for the search address once while it loads: start the
+    # search service beside the container now, not after it has answered.
+    if search_configured; then
+        "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
+    fi
+
     local deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
     until curl -sf -m 3 -H "Authorization: Bearer ${key:-none}" \
         "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; do
@@ -541,9 +609,6 @@ cmd_serve() {
         sleep 2
     done
     echo "Served: $ids"
-    if search_configured; then
-        "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
-    fi
 }
 
 # cmd_autostart — the model comes up at login, so a reboot needs no command.

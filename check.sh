@@ -52,14 +52,13 @@ done
 [ "$fail" -eq 0 ] && echo "ok   every script parses"
 
 step "shellcheck"
-if command -v shellcheck >/dev/null 2>&1; then
-    if shellcheck -S warning "${SHELL_FILES[@]}"; then
-        echo "ok   no warnings"
-    else
-        fail=1
-    fi
+if ! command -v shellcheck >/dev/null 2>&1; then
+    echo "FAIL shellcheck is not installed — install it (sudo apt-get install shellcheck or equivalent)"
+    fail=1
+elif ! shellcheck -S warning "${SHELL_FILES[@]}"; then
+    fail=1
 else
-    echo "skipped: shellcheck is not installed here"
+    echo "ok   no warnings"
 fi
 
 step "test suite"
