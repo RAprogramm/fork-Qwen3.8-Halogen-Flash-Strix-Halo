@@ -1,12 +1,14 @@
 <div align="center">
 
-# Qwen3.8-Flash-Next on AMD Strix Halo
+# Halogen Flash on AMD Strix Halo
 
-**Everything you need to run and manage [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server) from one folder.**
+**Complete, tested management for [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server) and its own models — Qwen3.8-Flash-Next and the NPU sidecars — from one folder.**
+
+<img width="1280" height="640" alt="Halogen_ Qwen 3 8 Flash Banner" src="https://github.com/user-attachments/assets/0695b759-9f55-4368-87bb-a988c57b1260" />
 
 [![Checks](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml/badge.svg)](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-AMD%20Strix%20Halo-blue)
-![Engine](https://img.shields.io/badge/engine-Halogen%20Flash%20Server-8A2BE2)
+![Validated on](https://img.shields.io/badge/validated%20on-Ryzen%20AI%20Max%2B%20395%20%C2%B7%20128%20GB%20%C2%B7%20GPU%20%2B%20NPU-8A2BE2)
+![Engine](https://img.shields.io/badge/engine-Halogen%20Flash%20Server-00A67E)
 ![Plugin](https://img.shields.io/badge/Claude%20Code-plugin%20%2Fhalogen-00A67E)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -16,7 +18,9 @@
 
 Local inference can be intimidating at first. So many engines, so many models, each with a thousand different custom quants.
 
-This repo is a set of convenience scripts for running **Qwen3.8-Flash-Next** on a single Strix Halo machine through [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server) — a [high-performance](#performance) inference engine by [Peonist.ai](https://x.com/high52weeks), custom-built for Qwen 3.8 Flash. The scripts guide you through every step: setup, start, stop, model switching, NPU sidecars, web search, and updates.
+This repo is a set of convenience scripts for running **Qwen3.8-Flash-Next** — Halogen Flash's own model — on a single Strix Halo machine through [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server), a [high-performance](#performance) inference engine by [Peonist.ai](https://x.com/high52weeks) built specifically for it. The scripts guide you through every step: setup, start, stop, model switching, NPU sidecars, web search, and updates.
+
+**Validated on the maintainer's own hardware:** AMD Ryzen AI Max+ 395 (Strix Halo) with 128 GB unified memory — the big checkpoint loads on the Radeon 8060S GPU, the NPU sidecars run on the Ryzen AI NPU (`/dev/accel/accel0`), CachyOS with kernel 7.3. Every path in these scripts is exercised daily on exactly this machine.
 
 > This is a **management fork**: it never sends anything upstream — every improvement lands here, for comfortable day-to-day control of your own Halogen Flash server.
 > For the 96 GB variant, see [README-96GB.md](README-96GB.md) (experimental).
