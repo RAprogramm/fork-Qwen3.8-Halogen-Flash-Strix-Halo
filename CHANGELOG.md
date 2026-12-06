@@ -30,6 +30,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Changed
+- one hf CLI ladder, one folder reader, one manifest parser
 - shared podman, setup and legacy-file asks
 - one helper per repeated shape, from ports to start logs
 - name the empty slot plainly and keep only the newest start logs
