@@ -4,7 +4,7 @@
 
 **Complete, tested management for [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server) and its own models — Qwen3.8-Flash-Next and the NPU sidecars — from one folder.**
 
-<img width="1280" height="640" alt="Halogen_ Qwen 3 8 Flash Banner" src="https://github.com/user-attachments/assets/0695b759-9f55-4368-87bb-a988c57b1260" />
+<img width="1280" height="640" alt="Halogen Flash banner" src="docs/assets/halogen-banner.jpg" />
 
 [![Checks](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml/badge.svg)](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml)
 ![Validated on](https://img.shields.io/badge/validated%20on-Ryzen%20AI%20Max%2B%20395%20%C2%B7%20128%20GB%20%C2%B7%20GPU%20%2B%20NPU-8A2BE2)
@@ -18,7 +18,7 @@
 
 Local inference can be intimidating at first. So many engines, so many models, each with a thousand different custom quants.
 
-This repo is a set of convenience scripts for running **Qwen3.8-Flash-Next** — Halogen Flash's own model — on a single Strix Halo machine through [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server), a [high-performance](#performance) inference engine by [Peonist.ai](https://x.com/high52weeks) built specifically for it. The scripts guide you through every step: setup, start, stop, model switching, NPU sidecars, web search, and updates.
+This repo is a set of convenience scripts for running **Qwen3.8-Flash-Next** — Halogen Flash's own model — on a single Strix Halo machine through [Halogen Flash Server](https://github.com/peonist-ai/halogen-flash-server), a [high-performance](#performance) inference engine by [Peonist.ai](https://peonist.ai) built specifically for it. The scripts guide you through every step: setup, start, stop, model switching, NPU sidecars, web search, and updates.
 
 **Validated on the maintainer's own hardware:** AMD Ryzen AI Max+ 395 (Strix Halo) with 128 GB unified memory — the big checkpoint loads on the Radeon 8060S GPU, the NPU sidecars run on the Ryzen AI NPU (`/dev/accel/accel0`), CachyOS with kernel 7.3. Every path in these scripts is exercised daily on exactly this machine.
 
