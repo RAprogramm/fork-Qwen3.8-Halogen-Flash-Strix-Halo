@@ -56,6 +56,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Documentation
+- say Halogen up front and name the hardware it is validated on
 - show argument levels and grouping in the help listing
 - describe the search service and the plugin commands
 
