@@ -21,7 +21,6 @@ CONFIG_FILE="$SCRIPT_DIR/config.env"
 if [[ ! -f "$CONFIG_FILE" ]]; then
     CONFIG_FILE="$HFS_CONFIG_FALLBACK"
 fi
-DOWNLOAD_REPO="peonist-ai/halogen-qwen3.8-flash-next"
 
 # ── Arguments ────────────────────────────────────────────────────────────────
 # A bare start runs the main model, tuned by config.env. Any other registry
@@ -160,11 +159,7 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
     if [[ -n "${HALOGEN_API_KEY:-}" ]]; then
         m_extra+=(-e "HALOGEN_API_KEY=$HALOGEN_API_KEY")
     fi
-    if [[ -n "${HALOGEN_EXTRA_ENV:-}" ]]; then
-        for pair in $HALOGEN_EXTRA_ENV; do
-            m_extra+=(-e "$pair")
-        done
-    fi
+    extra_env_args "${HALOGEN_EXTRA_ENV:-}" m_extra
     exec podman run --rm --name "$m_container" \
       "${PUBLISH[@]}" \
       --device /dev/kfd --device /dev/dri --group-add keep-groups \
@@ -177,30 +172,29 @@ fi
 
 CONTAINER_NAME="$MODEL_CONTAINER_qwen"
 
+# take_port_from_running_server — a start of the main model needs the port,
+# and the server holding it answers in one of two shapes: with a checkpoint
+# (the status is the answer, ./stop.sh is the way) or with the NPU's small
+# models alone (the empty slot gets filled, so that server steps aside and
+# gives up the port — it was started with --rm, so stopping frees the name).
+take_port_from_running_server() {
+    podman_container_running "$CONTAINER_NAME" || return 0
+    if server_without_checkpoint "$CONTAINER_NAME"; then
+        echo "Stopping the server that runs without a checkpoint — the model needs its port."
+        search_down
+        podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
+    else
+        exec "$SCRIPT_DIR/status.sh"
+    fi
+}
+
 # A bare start while the main model already answers is a question, not a
 # restart: show the status instead of starting anything. This must run before
 # the weights pre-flight, otherwise a bare start can offer a download before
 # it shows status. It applies only to a truly bare invocation: no model key,
 # no --log, no --lowvram.
 if [[ "$MODEL_KEY" == "${MODEL_KEYS[0]}" && "$LOG" == "false" && "$LOWVRAM" == "false" ]]; then
-    if podman_container_running "$CONTAINER_NAME"; then
-        if server_without_checkpoint "$CONTAINER_NAME"; then
-            echo "Stopping the server that runs without a checkpoint — the model needs its port."
-            search_down
-            podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
-        else
-            exec "$SCRIPT_DIR/status.sh"
-        fi
-    fi
-
-    # The small models served alone hold this same port, so the side that runs
-    # without a checkpoint steps aside here: the search service borrows its
-    # network and would otherwise refuse the stop.
-    if [[ -n "${HFS_NPU_ONLY_CONTAINER:-}" ]] && podman_container_running "${HFS_NPU_ONLY_CONTAINER:-}"; then
-        echo "Stopping the NPU-only server — the model needs its port."
-        search_down
-        podman stop -t "$HFS_GRACE" "${HFS_NPU_ONLY_CONTAINER:-}" >/dev/null
-    fi
+    take_port_from_running_server
 fi
 
 if [[ ! -d "$MODELS_DIR" ]]; then
@@ -302,15 +296,7 @@ fi
 # ./stop.sh is what takes it down. With only the NPU's models in it, this start
 # is the answer — the empty slot gets filled, so that server steps aside and
 # gives up the port. It was started with --rm, so stopping it frees the name.
-if podman_container_running "$CONTAINER_NAME"; then
-    if server_without_checkpoint "$CONTAINER_NAME"; then
-        echo "Stopping the server that runs without a checkpoint — the model needs its port."
-        search_down
-        podman stop -t "$HFS_GRACE" "$CONTAINER_NAME" >/dev/null
-    else
-        exec "$SCRIPT_DIR/status.sh"
-    fi
-fi
+take_port_from_running_server
 
 # The container name must be free: podman refuses a --rm run whose name is
 # already taken, stopped or running.
@@ -328,7 +314,7 @@ CMD+=(--security-opt seccomp=unconfined)
 CMD+=(--ipc=host)
 CMD+=(--ulimit memlock=-1:-1)
 CMD+=("${PUBLISH[@]}")
-CMD+=(-e "HALOGEN_DOWNLOAD=$DOWNLOAD_REPO")
+CMD+=(-e "HALOGEN_DOWNLOAD=$HF_REPO_ID")
 CMD+=(-v "$MODELS_DIR:/models")
 
 # Engine configuration from config.env (unset keys use the image's defaults)
@@ -379,17 +365,9 @@ if [[ -n "${HF_TOKEN:-}" ]]; then
     CMD+=(-e "HF_TOKEN=$HF_TOKEN")
 fi
 
-# Free-form extras: space-separated KEY=value pairs, one -e each.
-# shellcheck disable=SC2086
-if [[ -n "${HALOGEN_EXTRA_ENV:-}" ]]; then
-    for pair in $HALOGEN_EXTRA_ENV; do
-        if [[ "$pair" != *=* ]]; then
-            echo "Error: HALOGEN_EXTRA_ENV entry '$pair' is not KEY=value." >&2
-            exit 1
-        fi
-        CMD+=(-e "$pair")
-    done
-fi
+# Free-form extras: space-separated KEY=value pairs, one -e each, validated
+# in one place (lib/common.sh).
+extra_env_args "${HALOGEN_EXTRA_ENV:-}" CMD
 
 # The two cannot be combined: the server refuses to start and names both.
 if [[ "$KV8_ON" == "true" && "${HALOGEN_EXTRA_ENV:-}" == *HALOGEN_COMPOSABLE_CONTEXT=1* ]]; then

@@ -360,34 +360,11 @@ if ((${#MISSING_PARAMS[@]} > 0)); then
   sudo kernel-install add \"\$(uname -r)\" \"/boot/vmlinuz-\$(uname -r)\" \"/boot/initramfs-\$(uname -r).img\""
     elif [[ -f /etc/default/grub ]]; then
         BOOT_FAMILY="grub"
-        # The rebuild command and the grub.cfg path differ by family.
-        # Debian/Ubuntu: update-grub (from grub2-common), config at
-        # /boot/grub/grub.cfg. RPM distros: grub2-mkconfig, config at
-        # /boot/grub2/grub.cfg. grubby normally catches the RPM family
-        # above; this is the path when it is not installed.
-        case "$OS_ID" in
-            ubuntu|debian|arch)
-                # Arch and Debian/Ubuntu share the grub-mkconfig name and the
-                # /boot/grub/grub.cfg location.
-                if have update-grub; then
-                    GRUB_REBUILD="sudo update-grub"
-                else
-                    GRUB_REBUILD="sudo grub-mkconfig -o /boot/grub/grub.cfg"
-                fi
-                ;;
-            fedora|rhel|centos|rocky|almalinux)
-                GRUB_REBUILD="sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
-                ;;
-            *)
-                if have update-grub; then
-                    GRUB_REBUILD="sudo update-grub"
-                elif have grub2-mkconfig; then
-                    GRUB_REBUILD="sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
-                else
-                    GRUB_REBUILD="sudo grub-mkconfig -o /boot/grub/grub.cfg"
-                fi
-                ;;
-        esac
+        # The rebuild command and the grub.cfg path differ by family; the
+        # mapping lives in lib/common.sh so every caller names the same one.
+        # grubby normally catches the RPM family above; this is the path
+        # when it is not installed.
+        GRUB_REBUILD="sudo $(grub_rebuild_cmd)"
         BOOT_INSTRUCTIONS="  # GRUB: appends the settings and rebuilds grub.cfg:
   sudo sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=\"\(.*\)\"$/GRUB_CMDLINE_LINUX_DEFAULT=\"\1 $KERNEL_ARGS\"/' /etc/default/grub && $GRUB_REBUILD"
     else

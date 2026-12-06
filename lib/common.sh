@@ -456,12 +456,60 @@ _key_in_list() {
     return 1
 }
 
+# extra_env_args <raw-value> <out-array-name> — a HALOGEN_EXTRA_ENV value as
+# one "-e KEY=value" argument per pair, filled into the named array. The pairs
+# are space-separated by config.env's own convention. A pair without "=" would
+# reach the engine malformed, so it ends the start here, where the reason can
+# still be read.
+extra_env_args() {
+    local -n hfs_extra_out="$2"
+    local hfs_pair
+    [ -n "$1" ] || return 0
+    for hfs_pair in $1; do
+        if [[ "$hfs_pair" != *=* ]]; then
+            echo "Error: HALOGEN_EXTRA_ENV entry '$hfs_pair' is not KEY=value." >&2
+            exit 1
+        fi
+        hfs_extra_out+=(-e "$hfs_pair")
+    done
+}
+
 info()  { echo -e "\033[1;34m[INFO]\033[0m  $*"; }
 ok()    { echo -e "\033[1;32m[ OK ]\033[0m  $*"; }
 warn()  { echo -e "\033[1;33m[WARN]\033[0m  $*"; }
 err()   { echo -e "\033[1;31m[ERR ]\033[0m  $*" >&2; exit 1; }
 
 have() { command -v "$1" &>/dev/null; }
+
+# grub_rebuild_cmd — the command that rebuilds grub.cfg on this distro, read
+# from /etc/os-release so every caller names the same one. Debian/Ubuntu ship
+# update-grub; Fedora's family builds grub2.cfg; Arch ships grub-mkconfig
+# under /boot/grub. Without an ID the tool is probed by name. The caller adds
+# its own privilege (setup.sh prefixes sudo, npu.sh host-install runs as root).
+grub_rebuild_cmd() {
+    local id
+    id="$(awk -F= '/^ID=/{gsub(/"/,"");print $2; exit}' /etc/os-release 2>/dev/null)"
+    case "$id" in
+        ubuntu|debian)
+            if have update-grub; then
+                printf 'update-grub'
+            else
+                printf 'grub-mkconfig -o /boot/grub/grub.cfg'
+            fi ;;
+        fedora|rhel|centos|rocky|almalinux)
+            printf 'grub2-mkconfig -o /boot/grub2/grub.cfg' ;;
+        arch)
+            printf 'grub-mkconfig -o /boot/grub/grub.cfg' ;;
+        *)
+            if have update-grub; then
+                printf 'update-grub'
+            elif have grub2-mkconfig; then
+                printf 'grub2-mkconfig -o /boot/grub2/grub.cfg'
+            else
+                printf 'grub-mkconfig -o /boot/grub/grub.cfg'
+            fi ;;
+    esac
+}
 
 # hfs_init_colors — ANSI styles for scripts that print reports. A terminal
 # gets color; output captured by the hook or a pipe stays plain, and

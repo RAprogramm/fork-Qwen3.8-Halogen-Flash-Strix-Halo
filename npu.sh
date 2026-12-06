@@ -470,16 +470,11 @@ cmd_host_install() {
             echo "  iommu.passthrough=1 added to /etc/default/grub"
         fi
         local GRUB_REBUILD
-        case "$(cat /etc/os-release 2>/dev/null | awk -F= '/^ID=/{gsub(/"/,"");print $2}')" in
-            ubuntu|debian|arch) GRUB_REBUILD="update-grub" ;;
-            fedora|rhel|centos|rocky|almalinux) GRUB_REBUILD="grub2-mkconfig -o /boot/grub2/grub.cfg" ;;
-            *) if have update-grub; then GRUB_REBUILD="update-grub"; elif have grub2-mkconfig; then GRUB_REBUILD="grub2-mkconfig -o /boot/grub2/grub.cfg"; else GRUB_REBUILD="grub-mkconfig -o /boot/grub/grub.cfg"; fi ;;
-        esac
-        if have "$(awk '{print $1}' <<<"$GRUB_REBUILD")"; then
-            $GRUB_REBUILD 2>/dev/null && echo "  grub.cfg rebuilt" || warn "grub rebuild failed — run '$GRUB_REBUILD' by hand"
-        else
-            warn "no grub rebuild tool found — run '$GRUB_REBUILD' by hand"
-        fi
+        # The distro mapping lives in lib/common.sh; this branch only runs
+        # when /etc/default/grub exists, so the tool it names is here.
+        GRUB_REBUILD="$(grub_rebuild_cmd)"
+        # shellcheck disable=SC2086  # a fixed command and its two words
+        $GRUB_REBUILD 2>/dev/null && echo "  grub.cfg rebuilt" || warn "grub rebuild failed — run '$GRUB_REBUILD' by hand"
     else
         echo "  no systemd-boot, grubby or grub config found — set iommu.passthrough=1 by hand before rebooting"
     fi
@@ -509,7 +504,7 @@ cmd_host_install() {
 # start leaves that slot empty, so the machine is useful the moment it boots
 # and the coder model moves in later with ./run.sh.
 cmd_serve() {
-    local ids device port key image dir pair name pinned free log_file floor
+    local ids device port key image dir name pinned free log_file floor
     ids="$(npu_models)"
     [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
     device="$(npu_device)"
@@ -574,9 +569,7 @@ cmd_serve() {
     # checkpoint.
     floor="$(server_setting HALOGEN_NPU_HOST_FLOOR_GIB)"
     [ -n "$floor" ] && extra+=(-e "HALOGEN_NPU_HOST_FLOOR_GIB=$floor")
-    for pair in $(server_setting HALOGEN_EXTRA_ENV); do
-        extra+=(-e "$pair")
-    done
+    extra_env_args "$(server_setting HALOGEN_EXTRA_ENV)" extra
 
     # The container runs with --rm, so a start that dies leaves no container to
     # read logs from. podman writes them to this file instead, and the file
