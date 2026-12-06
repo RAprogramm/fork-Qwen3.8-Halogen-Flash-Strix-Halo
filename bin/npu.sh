@@ -7,11 +7,12 @@
 # heavy ones (speech, images, document parsing) are best named only in the
 # profile that needs them, not all at once.
 #
-# Usage: ./bin/npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]
+# Usage: ./bin/npu.sh [status|list|check|fetch|update|probe|host-check|host-install|autostart]
 #   status        what the host offers, what config.env names, what is on disk
 #   list          every model the running image can serve, with its size
 #   check [ids]   verify the files on disk against the image's own manifest
 #   fetch [ids]   download what is missing or wrong, then check it
+#   update [ids]  alias for fetch
 #   probe         one live call per loaded model, with the time each took
 #   host-check    the two gates the host must clear: the IOMMU and the fabric clock
 #   host-install  as root: clear both gates (kernel command line, clock unit)
@@ -567,6 +568,11 @@ cmd_serve() {
     floor="$(server_setting HALOGEN_NPU_HOST_FLOOR_GIB)"
     [ -n "$floor" ] && extra+=(-e "HALOGEN_NPU_HOST_FLOOR_GIB=$floor")
     extra_env_args "$(server_setting HALOGEN_EXTRA_ENV)" extra
+    local npu_host_dir
+    npu_host_dir="$(npu_dir)"
+    if [[ -d "$npu_host_dir" && "$npu_host_dir" != "$dir/npu" ]]; then
+        extra+=(-v "$npu_host_dir:/models/npu:ro")
+    fi
 
     # The container runs with --rm, so a start that dies leaves no container to
     # read logs from. podman writes them to this file instead, and the file
@@ -689,11 +695,11 @@ case "${1:-status}" in
     status)      cmd_status ;;
     list)        cmd_list ;;
     check)       cmd_check "${2:-}" ;;
-    fetch)       cmd_fetch "${2:-}" ;;
+    fetch|update) cmd_fetch "${2:-}" ;;
     probe)       cmd_probe ;;
     host-check)  cmd_host_check ;;
     host-install) cmd_host_install ;;
     serve)       cmd_serve ;;
     autostart)   cmd_autostart "${2:-status}" ;;
-    *)           err "Usage: ./bin/npu.sh [status|list|check|fetch|probe|host-check|host-install|serve|autostart]" ;;
+    *)           err "Usage: ./bin/npu.sh [status|list|check|fetch|update|probe|host-check|host-install|serve|autostart]" ;;
 esac

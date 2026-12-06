@@ -271,7 +271,7 @@ export FAKE_PODMAN_LOG="$SANDBOX/log"
 # Scripts that start the search service write their settings at machine
 # level; the lifecycle tests get a sandbox home so nothing lands in the
 # real one. The models folder is there too for runs without a config.env.
-mkdir -p "$SANDBOX/lifehome/models/halogen-models"
+mkdir -p "$SANDBOX/lifehome/models/halogen/qwen"
 # fakes <command> — the command with the stand-in podman and curl first on its
 # path, and with the state and cache folders inside the sandbox: a start log or
 # a manifest copy belongs to the test, not to the machine.
@@ -514,7 +514,7 @@ mkdir -p "$FLOOR_REPO"
 cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$FLOOR_REPO/"
 {
     printf 'BIND_HOST=127.0.0.1\nPORT=8731\n'
-    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen-models"
+    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen/qwen"
     printf 'HALOGEN_IMAGE=halogen:test\nHALOGEN_NPU_MODELS=decider-0.8b\n'
     printf 'HALOGEN_NPU_HOST_FLOOR_GIB=40\n'
 } > "$FLOOR_REPO/config.env"
@@ -576,7 +576,7 @@ else
 fi
 
 fake_reset; fake_state "halogen-flash running rm"
-mkdir -p "$SANDBOX/home/models/halogen-inkling"
+mkdir -p "$SANDBOX/home/models/halogen/inkling"
 check "run.sh starts a second registry model" "Starting Inkling" \
     fakes env HOME="$SANDBOX/home" "$REPO/bin/run.sh" inkling
 grep -q '^halogen-flash ' "$FAKE_PODMAN_STATE" \
@@ -589,6 +589,17 @@ mkdir -p "$SANDBOX/emptyhome"
 check "run.sh refuses a model without weights" "weights are not in" \
     fakes env HOME="$SANDBOX/emptyhome" "$REPO/bin/run.sh" inkling
 
+fake_reset
+check "run.sh creates a missing flint dir and starts it" "Starting Flint" \
+    fakes env HOME="$SANDBOX/emptyhome2" "$REPO/bin/run.sh" flint
+[ -d "$SANDBOX/emptyhome2/models/halogen/flint" ] && ok "flint dir was created" || bad "flint dir was not created"
+grep -qF 'HALOGEN_SERVE_MODEL=flint' "$FAKE_PODMAN_LOG" \
+    && ok "flint serve model is passed" || bad "flint serve model missing"
+grep -qF "$SANDBOX/emptyhome2/models/halogen/flint:/models:ro" "$FAKE_PODMAN_LOG" \
+    && bad "flint mount is read-only" || ok "flint mount is writable"
+grep -qF -- '-e HALOGEN_CTX=' "$FAKE_PODMAN_LOG" \
+    && bad "empty flint ctx was passed" || ok "empty flint ctx is not passed"
+
 echo "== NPU sidecar"
 # The sidecar rides along only when the driver has published its device. Named
 # without it, the server refuses to start at all, so run.sh drops the sidecar
@@ -598,7 +609,7 @@ mkdir -p "$NPU_REPO"
 cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$NPU_REPO/"
 {
     printf 'BIND_HOST=127.0.0.1\nPORT=8731\n'
-    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen-models"
+    printf 'MODELS_DIR=%s\n' "$SANDBOX/lifehome/models/halogen/qwen"
     printf 'HALOGEN_IMAGE=halogen:test\nHALOGEN_NPU_MODELS=decider-0.8b\n'
 } > "$NPU_REPO/config.env"
 fake_reset
@@ -614,6 +625,19 @@ check "a named sidecar with no device is skipped, not fatal" "starting without t
     fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE="$SANDBOX/no-such-node" "$NPU_REPO/bin/run.sh"
 grep -qF "$SANDBOX/no-such-node" "$FAKE_PODMAN_LOG" \
     && bad "the missing device was still passed" || ok "the missing device is left out"
+
+fake_reset
+mkdir -p "$SANDBOX/lifehome/models/halogen/npu/decider-0.8b"
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/run.sh" >/dev/null 2>&1
+grep -qF "$SANDBOX/lifehome/models/halogen/npu:/models/npu:ro" "$FAKE_PODMAN_LOG" \
+    && ok "sibling NPU dir is mounted into /models/npu" \
+    || bad "sibling NPU dir was not mounted"
+
+fake_reset
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/npu.sh" serve >/dev/null 2>&1
+grep -qF "$SANDBOX/lifehome/models/halogen/npu:/models/npu:ro" "$FAKE_PODMAN_LOG" \
+    && ok "serve mounts sibling NPU dir into /models/npu" \
+    || bad "serve did not mount sibling NPU dir"
 
 fake_reset; fake_state "halogen-flash running rm alone"
 check "npu status lists every model served alone" "qwen3-asr-0.6b" \
@@ -665,7 +689,7 @@ cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$ROOT/.claude" "$ROOT/.claude-plu
 printf '#!/usr/bin/env bash\necho fake setup\n' > "$NOCONF/bin/setup.sh"
 chmod +x "$NOCONF/bin/setup.sh"
 fake_reset
-mkdir -p "$SANDBOX/home/models/halogen-models"
+mkdir -p "$SANDBOX/home/models/halogen/qwen"
 noconf_out=$(fakes env HOME="$SANDBOX/home" CLAUDE_SETTINGS="$SANDBOX/settings-noconf.json" "$NOCONF/bin/init.sh" 2>&1)
 if printf '%s' "$noconf_out" | grep -qF "No config.env yet"; then
     ok "init names the missing config.env"

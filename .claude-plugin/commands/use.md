@@ -1,7 +1,7 @@
 ---
 category: Models
 description: Switch the server to another installed model; with no argument, shows what runs now
-argument-hint: [qwen|inkling] [--force]
+argument-hint: [qwen|inkling|flint] [--force]
 order: 23
 ---
 

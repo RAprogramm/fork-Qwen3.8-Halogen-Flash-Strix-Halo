@@ -18,7 +18,7 @@ for key in "${MODEL_KEYS[@]}"; do
     declare -n container="MODEL_CONTAINER_$key"
     dir="$(model_dir "$key")"
     shown="${dir/#$HOME/~}"
-    if [ -d "$dir" ]; then
+    if [ -d "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
         state="${C_GREEN}installed${C_OFF} · $(du -sh "$dir" 2>/dev/null | cut -f1)"
         newest="$(find "$dir" -name '*.hgn' -printf '%TY-%Tm-%Td\n' 2>/dev/null | sort -r | head -1)"
         [ -n "$newest" ] && state="$state · since $newest"

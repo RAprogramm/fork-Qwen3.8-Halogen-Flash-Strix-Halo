@@ -5,27 +5,60 @@
 # labels, containers, folders, and the running-state helpers every
 # script shares. The NPU sidecar's knobs live here too.
 
-MODEL_KEYS=(qwen inkling)
+MODEL_KEYS=(qwen inkling flint)
 MODEL_LABEL_qwen="Qwen3.8-Flash-Next"
 MODEL_LABEL_inkling="Inkling"
+MODEL_LABEL_flint="Flint"
 MODEL_CONTAINER_qwen="halogen-flash"
 MODEL_CONTAINER_inkling="halogen-inkling"
+MODEL_CONTAINER_flint="halogen-flash-flint"
 # The image a model runs in. Empty means config.env decides: that image is
 # the one setup.sh installs and refresh.sh updates. A model that ships only
 # in its own build names it here instead.
 MODEL_IMAGE_qwen=""
 MODEL_IMAGE_inkling="ghcr.io/peonist-ai/halogen-flash-server:0.20.7-inkling-preview"
+MODEL_IMAGE_flint="ghcr.io/peonist-ai/halogen-flash-server:0.21.0-flint-preview"
 # The context a model needs. Empty means config.env decides.
 MODEL_CTX_qwen=""
 MODEL_CTX_inkling="524288"
+MODEL_CTX_flint=""
+MODEL_SERVE_qwen=""
+MODEL_SERVE_inkling=""
+MODEL_SERVE_flint="flint"
+MODEL_MOUNT_RW_qwen=0
+MODEL_MOUNT_RW_inkling=0
+MODEL_MOUNT_RW_flint=1
+MODEL_CREATE_DIR_qwen=0
+MODEL_CREATE_DIR_inkling=0
+MODEL_CREATE_DIR_flint=1
 
 model_dir() { # <key> — the folder the model's files live in
     # The main model's folder follows the settings: the environment wins over
     # the config file (MODELS_DIR=/somewhere ./bin/run.sh), the config wins over
     # the default — the same precedence server_setting reads with.
     case "$1" in
-        qwen)    server_setting MODELS_DIR "$HOME/models/halogen-models" ;;
-        inkling) printf '%s' "$HOME/models/halogen-inkling" ;;
+        qwen)
+            local d
+            d="$(server_setting MODELS_DIR "$HOME/models/halogen/qwen")"
+            if [ ! -d "$d" ] && [ -d "$HOME/models/halogen-models" ] && [ -z "$(server_setting MODELS_DIR)" ]; then
+                d="$HOME/models/halogen-models"
+            fi
+            printf '%s' "$d"
+            ;;
+        inkling)
+            local d="$HOME/models/halogen/inkling"
+            if [ ! -d "$d" ] && [ -d "$HOME/models/halogen-inkling" ]; then
+                d="$HOME/models/halogen-inkling"
+            fi
+            printf '%s' "$d"
+            ;;
+        flint)
+            local d="$HOME/models/halogen/flint"
+            if [ ! -d "$d" ] && [ -d "$HOME/models/halogen-flint" ]; then
+                d="$HOME/models/halogen-flint"
+            fi
+            printf '%s' "$d"
+            ;;
     esac
 }
 
@@ -248,11 +281,26 @@ npu_ready() {
     npu_wanted && [ -n "$(npu_device)" ]
 }
 
-# npu_dir — where the sidecar's files live, beside the big model's weights.
+# npu_dir — where the sidecar's files live, beside the big model directories.
 
-# npu_dir — where the sidecar's files live, beside the big model's weights.
+# npu_dir — where the sidecar's files live, beside the big model directories.
 npu_dir() {
-    printf '%s/npu' "$(model_dir "${MODEL_KEYS[0]}")"
+    local d="$HOME/models/halogen/npu"
+    if [ -d "$d" ]; then
+        printf '%s' "$d"
+        return 0
+    fi
+    local legacy
+    legacy="$(model_dir "${MODEL_KEYS[0]}")/npu"
+    if [ -d "$legacy" ]; then
+        printf '%s' "$legacy"
+        return 0
+    fi
+    if [ -d "$HOME/models/halogen-models/npu" ]; then
+        printf '%s' "$HOME/models/halogen-models/npu"
+        return 0
+    fi
+    printf '%s' "$d"
 }
 
 # The weights the server needs, by name. Sizes and sha256s come live from

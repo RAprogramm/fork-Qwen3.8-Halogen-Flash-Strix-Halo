@@ -83,6 +83,8 @@ case "$cmd" in
                 set -- $cmd; shift; out=$("$ROOT/bin/use.sh" "$@" 2>&1) ;;
     stop)       out=$("$ROOT/bin/stop.sh" 2>&1) ;;
     serve)      out=$("$ROOT/bin/npu.sh" serve 2>&1) ;;
+    npu|npu[[:space:]]*)
+                set -- $cmd; shift; out=$("$ROOT/bin/npu.sh" "${@:-status}" 2>&1) ;;
     restart|reload)
         cur="$(running_model_key)" || cur="$first_model"
         declare -n cur_label="MODEL_LABEL_$cur"

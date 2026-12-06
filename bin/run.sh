@@ -125,11 +125,19 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
     declare -n m_container="MODEL_CONTAINER_$MODEL_KEY"
     declare -n m_image="MODEL_IMAGE_$MODEL_KEY"
     declare -n m_ctx="MODEL_CTX_$MODEL_KEY"
+    declare -n m_serve="MODEL_SERVE_$MODEL_KEY"
+    declare -n m_mount_rw="MODEL_MOUNT_RW_$MODEL_KEY"
+    declare -n m_create_dir="MODEL_CREATE_DIR_$MODEL_KEY"
     m_dir="$(model_dir "$MODEL_KEY")"
-    m_image="${m_image:-$HALOGEN_IMAGE}"
+    m_image_override_var="HALOGEN_${MODEL_KEY^^}_IMAGE"
+    m_image="${!m_image_override_var:-${m_image:-$HALOGEN_IMAGE}}"
     if [[ ! -d "$m_dir" ]]; then
-        echo "Error: $m_label weights are not in $m_dir. Install them first." >&2
-        exit 1
+        if [[ "${m_create_dir:-0}" == "1" ]]; then
+            mkdir -p "$m_dir"
+        else
+            echo "Error: $m_label weights are not in $m_dir. Install them first." >&2
+            exit 1
+        fi
     fi
     # Every model answers on the same port, so whatever runs must leave first.
     for running_key in "${MODEL_KEYS[@]}"; do
@@ -145,7 +153,11 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         info "Image not found. Pulling $m_image ..."
         podman pull "$m_image"
     fi
-    echo "Starting $m_label: context $m_ctx, weights $m_dir."
+    if [[ -n "$m_ctx" ]]; then
+        echo "Starting $m_label: context $m_ctx, weights $m_dir."
+    else
+        echo "Starting $m_label: weights $m_dir."
+    fi
     m_extra=()
     if [[ -n "${HALOGEN_API_KEY:-}" ]]; then
         m_extra+=(-e "HALOGEN_API_KEY=$HALOGEN_API_KEY")
@@ -153,13 +165,22 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
     extra_env_args "${HALOGEN_EXTRA_ENV:-}" m_extra
     m_gpu=()
     gpu_container_args m_gpu
-    exec podman run --rm --name "$m_container" \
-      "${PUBLISH[@]}" \
-      "${m_gpu[@]}" \
-      -e "HALOGEN_CTX=$m_ctx" \
-      "${m_extra[@]}" \
-      -v "$m_dir:/models:ro" \
-      "$m_image"
+    m_cmd=(podman run --rm --name "$m_container"
+      "${PUBLISH[@]}"
+      "${m_gpu[@]}")
+    if [[ -n "$m_ctx" ]]; then
+        m_cmd+=(-e "HALOGEN_CTX=$m_ctx")
+    fi
+    if [[ -n "${m_serve:-}" ]]; then
+        m_cmd+=(-e "HALOGEN_SERVE_MODEL=$m_serve")
+    fi
+    m_cmd+=("${m_extra[@]}")
+    m_mount="$m_dir:/models"
+    if [[ "${m_mount_rw:-0}" != "1" ]]; then
+        m_mount="$m_mount:ro"
+    fi
+    m_cmd+=(-v "$m_mount" "$m_image")
+    exec "${m_cmd[@]}"
 fi
 
 CONTAINER_NAME="$MODEL_CONTAINER_qwen"
@@ -354,6 +375,10 @@ NPU_MODELS="${HALOGEN_NPU_MODELS:-}"
 NPU_DEVICE="$(npu_device)"
 if [[ -n "$NPU_MODELS" ]]; then
     if [[ -n "$NPU_DEVICE" ]]; then
+        NPU_HOST_DIR="$(npu_dir)"
+        if [[ -d "$NPU_HOST_DIR" && "$NPU_HOST_DIR" != "$MODELS_DIR/npu" ]]; then
+            CMD+=(-v "$NPU_HOST_DIR:/models/npu:ro")
+        fi
         CMD+=(--device "$NPU_DEVICE")
         CMD+=(-e "HALOGEN_NPU_MODELS=$NPU_MODELS")
         if [[ -n "${HALOGEN_NPU_HOST_FLOOR_GIB:-}" ]]; then

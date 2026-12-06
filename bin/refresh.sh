@@ -17,7 +17,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/../config.env"
-DEFAULT_MODELS_DIR="$HOME/models/halogen-models"
+DEFAULT_MODELS_DIR="$HOME/models/halogen/qwen"
 VISION_FILE="qwen38-flash-next-vision.hgn"
 HASH_FILE="checkpoint.sha256"
 
@@ -330,6 +330,30 @@ elif (( PULL_CONSENT )); then
     pull_image
 elif ask_yes_no "  Pull the $(version_label "$HALOGEN_IMAGE") image now?" y; then
     pull_image
+fi
+echo ""
+
+# ── NPU sidecars ────────────────────────────────────────────────────────────
+info "=== NPU sidecars ==="
+NPU_IDS="$(npu_models)"
+if [[ -z "$NPU_IDS" ]]; then
+    ok "No NPU sidecar models named in config.env."
+elif ! have podman; then
+    warn "podman not installed — skipping NPU sidecar check."
+elif ! podman image exists "$HALOGEN_IMAGE" 2>/dev/null; then
+    warn "Image not present — skipping NPU sidecar check."
+else
+    if bash "$SCRIPT_DIR/npu.sh" check "$NPU_IDS" >/dev/null 2>&1; then
+        ok "NPU sidecar files match the image manifest."
+    else
+        warn "NPU sidecar files are missing or do not match the image manifest."
+        bash "$SCRIPT_DIR/npu.sh" check "$NPU_IDS" || true
+        if ask_yes_no "  Update/fetch NPU sidecar files now?" y; then
+            bash "$SCRIPT_DIR/npu.sh" fetch "$NPU_IDS" || warn "NPU fetch did not finish."
+        else
+            echo "  Run ./bin/npu.sh fetch to update them later."
+        fi
+    fi
 fi
 echo ""
 

@@ -66,9 +66,9 @@ The upstream [claudejaune/Qwen3.8-Halogen-Flash-Strix-Halo](https://github.com/c
 
 | Area | What was added |
 |---|---|
-| **NPU sidecar** | `npu.sh`: serve the small NPU models **alone** (server answers with no big checkpoint, the coder model moves in later), `host-check`/`host-install` for the IOMMU + fabric-clock gates, `autostart` at login, `probe` for live timings, `list`/`check`/`fetch` against the image's own manifest |
+| **NPU sidecar** | `npu.sh`: serve the small NPU models **alone** (server answers with no big checkpoint, the coder model moves in later), `host-check`/`host-install` for the IOMMU + fabric-clock gates, `autostart` at login, `probe` for live timings, `list`/`check`/`fetch`/`update` against the image's own manifest, and NPU manifest checks during `refresh.sh` |
 | **One server, one port, one name** | the checkpoint is a *slot* in one container: `./bin/npu.sh serve` fills it with the small models, `./bin/run.sh` takes the port back for the big model — no more port wars |
-| **Model registry** | several models (`qwen`, `inkling`) from one registry: `use`, `switch`, `delete`, `installed` all read the same source |
+| **Model registry** | several models (`qwen`, `inkling`, `flint`) from one registry: `use`, `switch`, `delete`, `installed` all read the same source |
 | **Plugin + hook** | the `/halogen` command set for Claude Code answers from local scripts — even while the server is stopped or swapping |
 | **Web search** | a local SearXNG service your Claude Code searches go through; settings survive plugin updates (machine-level folder) |
 | **Settings that outlive updates** | `config.env` and search settings are mirrored to a machine-level folder, so a plugin update never loses them |
@@ -105,7 +105,7 @@ The server needs **no terminal of its own**:
 
 1. **At login the NPU models come up by themselves** — `./bin/npu.sh autostart on` writes a user unit that serves the small models alone, so the machine answers the moment it boots.
 2. **For coding, just say `/halogen start` in Claude Code** (or run `./bin/run.sh`): the big model takes the port back from the NPU-only server, and the chat waits until it answers.
-3. **Switch and manage everything from the same chat**: `/halogen:use inkling`, `/halogen:stop`, `/halogen:restart`, `/halogen:serve` to give the port back to the small models, `/halogen status` to see what answers.
+3. **Switch and manage everything from the same chat**: `/halogen:use inkling` or `/halogen:use flint`, `/halogen:stop`, `/halogen:restart`, `/halogen:serve` to give the port back to the small models, `/halogen:npu status` to check sidecars, `/halogen status` to see what answers.
 
 ## Command reference
 
@@ -119,10 +119,11 @@ The `/halogen` surface, generated from the plugin's command files (`./scripts/re
 | Server | `/halogen:stop` | Stop the running model |
 | Server | `/halogen:restart (reload)` | Restart the server so it picks up new settings |
 | Server | `/halogen:serve` | Serve only the NPU's small models — the big checkpoint stays on disk |
-| Models | `/halogen:use [qwen\|inkling] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
+| Server | `/halogen:npu [status\|list\|check\|fetch\|update\|probe\|host-check\|serve\|autostart ...]` | Manage NPU sidecar models (status/list/check/fetch/update/probe/serve/autostart) |
+| Models | `/halogen:use [qwen\|inkling\|flint] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
 | Models | `/halogen:models` | List the models Peonist AI publishes on Hugging Face |
 | Models | `/halogen:installed` | List the models downloaded to this machine |
-| Models | `/halogen:delete [qwen\|inkling] [confirm]` | Delete a downloaded model (asks to confirm first) |
+| Models | `/halogen:delete [qwen\|inkling\|flint] [confirm]` | Delete a downloaded model (asks to confirm first) |
 | Setup | `/halogen:init` | Check this machine and set up Halogen Flash if missing |
 | Help | `/halogen:help` | List all Halogen Flash commands with one line each |
 <!-- commands:end -->
@@ -139,7 +140,7 @@ Point your harness to the address, port (`http://127.0.0.1:8731/v1` by default),
 
 Run `./scripts/claude-config.sh` after setup to point Claude Code at this server. It adds the server address, the API key, and the model names to `~/.claude/settings.json`, leaves everything else in that file untouched, and changes nothing when the values already match. Restart Claude Code to apply.
 
-The repo ships a `/halogen` integration that answers from local scripts, without a request to the server: `status`, `start`, `stop`, `restart`, `serve`, `use qwen|inkling`, `models`, `installed`, `delete qwen|inkling`, `init`, and `help`. Open Claude Code in this repo's folder and the commands work as they are (approve the project hook when asked, once).
+The repo ships a `/halogen` integration that answers from local scripts, without a request to the server: `status`, `start`, `stop`, `restart`, `serve`, `npu`, `use qwen|inkling|flint`, `models`, `installed`, `delete qwen|inkling|flint`, `init`, and `help`. Open Claude Code in this repo's folder and the commands work as they are (approve the project hook when asked, once).
 
 To use the commands from any folder, install the integration as a plugin from your own marketplace:
 
@@ -148,7 +149,7 @@ To use the commands from any folder, install the integration as a plugin from yo
 /plugin install halogen@ra
 ```
 
-Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use qwen`, `/halogen:serve`, `/halogen:models`, `/halogen:installed`, `/halogen:delete`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
+Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use qwen`, `/halogen:use flint`, `/halogen:serve`, `/halogen:npu status`, `/halogen:models`, `/halogen:installed`, `/halogen:delete`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
 
 No clone needed: on a machine without Halogen Flash, `/halogen` says so, `/halogen init` starts the setup and the download of Qwen3.8-Flash-Next in the background, `/halogen status` shows the progress, and `/halogen start` starts the server once it is done.
 

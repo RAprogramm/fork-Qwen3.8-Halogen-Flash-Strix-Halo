@@ -53,10 +53,15 @@ fi
 
 declare -n label="MODEL_LABEL_$TARGET"
 declare -n container="MODEL_CONTAINER_$TARGET"
+declare -n create_dir="MODEL_CREATE_DIR_$TARGET"
 dir="$(model_dir "$TARGET")"
 if [ ! -d "$dir" ]; then
-    echo "$label is not installed ($dir). Run ./bin/setup.sh to download it." >&2
-    exit 1
+    if [ "${create_dir:-0}" = "1" ]; then
+        mkdir -p "$dir"
+    else
+        echo "$label is not installed ($dir). Run ./bin/setup.sh to download it." >&2
+        exit 1
+    fi
 fi
 
 # "Already running" means this model answers. One server holds the port in two

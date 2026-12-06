@@ -57,7 +57,7 @@ trap on_interrupt INT
 
 # The version this repo ships. The single source of truth is in lib/common.sh.
 DEFAULT_IMAGE="$HALOGEN_RECOMMENDED_IMAGE"
-MODELS_DIR="$HOME/models/halogen-models"
+MODELS_DIR="$HOME/models/halogen/qwen"
 CHECKPOINT_FILE="$HF_CHECKPOINT_FILE"
 VISION_FILE="qwen38-flash-next-vision.hgn"
 DISK_MIN_GIB=130
@@ -692,7 +692,7 @@ ask_weights_location() {
 info "=== Step 5: Weights ==="
 # The fallback default used when the user asks to choose a different
 # directory after the current one turned out not to exist.
-DEFAULT_MODELS_DIR="$HOME/models/halogen-models"
+DEFAULT_MODELS_DIR="$HOME/models/halogen/qwen"
 FALLBACK_DEFAULT=false
 DIR_ATTEMPTS=0
 while true; do
