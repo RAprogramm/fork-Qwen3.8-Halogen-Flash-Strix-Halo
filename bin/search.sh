@@ -100,6 +100,9 @@ write_settings() {
         od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$HFS_SEARCH_SECRET"
     fi
     chmod 600 "$HFS_SEARCH_SECRET"
+    # The parent folder holds the secret and the machine config copy: a listing
+    # of it is not for other local users.
+    chmod 700 "$(dirname "$HFS_SEARCH_SECRET")" 2>/dev/null || true
     secret="$(cat "$HFS_SEARCH_SECRET")"
     cat > "$HFS_SEARCH_DIR/settings.yml" <<EOF
 use_default_settings: true

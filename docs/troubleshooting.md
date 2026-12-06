@@ -2,10 +2,10 @@
 
 Quick fixes first:
 
-- **Do not use sudo** — `./setup.sh`, `./refresh.sh`, and `./run.sh` must run as your normal user. Rootless podman owns the container; root would write models to `/root/models`.
-- **Container name in use** — a previous `./run.sh` left a stopped `halogen-flash` container: `./stop.sh` removes it, then `./run.sh` again.
+- **Do not use sudo** — `./bin/setup.sh`, `./bin/refresh.sh`, and `./bin/run.sh` must run as your normal user. Rootless podman owns the container; root would write models to `/root/models`.
+- **Container name in use** — a previous `./bin/run.sh` left a stopped `halogen-flash` container: `./bin/stop.sh` removes it, then `./bin/run.sh` again.
 - **Port in use** — change `PORT` in config.env or stop whatever holds it.
-- **Kernel too old** — the engine needs kernel 7.0+. `./setup.sh` refuses to continue on an older running kernel; boot a newer one first.
+- **Kernel too old** — the engine needs kernel 7.0+. `./bin/setup.sh` refuses to continue on an older running kernel; boot a newer one first.
 - **WSL2 is not a supported host.** The engine runs on the amdgpu/KFD stack; the GPU registration is refused there. Boot native Linux on the same hardware.
 
 ## sudo is missing
@@ -25,7 +25,7 @@ Add this one line to the file that opens:
 %wheel ALL=(ALL:ALL) ALL
 ```
 
-Log out, log back in as `youruser`, then run `./setup.sh`. Group membership is
+Log out, log back in as `youruser`, then run `./bin/setup.sh`. Group membership is
 fixed when the session starts, so it does not apply to the terminal you ran
 `usermod` in.
 
@@ -47,14 +47,14 @@ fixed when the session starts, so it does not apply to the terminal you ran
 ## Vision
 
 - **Images are refused with a 400 naming the flag** — `HALOGEN_VISION_TOWER`
-  is not set. Re-run `./setup.sh` and enable vision, or add
+  is not set. Re-run `./bin/setup.sh` and enable vision, or add
   `HALOGEN_VISION_TOWER=1` to config.env by hand.
 - **The container exits at startup** — vision is on but
   `qwen38-flash-next-vision.hgn` is missing beside the checkpoint; the engine
   never downloads it. Fixes, in order:
-  - `./refresh.sh` — offers to download it (0.84 GiB, sha256-verified against
+  - `./bin/refresh.sh` — offers to download it (0.84 GiB, sha256-verified against
     the repo's live hash).
-  - Re-run `./setup.sh` — it offers the same fetch.
+  - Re-run `./bin/setup.sh` — it offers the same fetch.
   - By hand: `hf download peonist-ai/halogen-qwen3.8-flash-next qwen38-flash-next-vision.hgn --local-dir ~/models/halogen-models`
 - **An `http(s)` image URL is refused by design** — send `data:` URLs or
   bare base64.

@@ -15,7 +15,7 @@ One image serves one checkpoint. The current one is
 `qwen38-flash-next-v2.hgn` (62 GiB) with its lookup table
 `qwen38-flash-next-ngram.hgn` (48 GiB) beside it — about 110 GiB together,
 plus a tokenizer. `HALOGEN_CHECKPOINT` names the file the engine loads, and
-setup writes the v2 path into `config.env`. `./setup.sh --lowvram` writes
+setup writes the v2 path into `config.env`. `./bin/setup.sh --lowvram` writes
 the smaller `qwen38-flash-next-ht43.hgn` (54 GiB, same lookup table, about
 102 GiB together) and turns on the 8-bit KV cache. The 0.14 quant,
 `qwen38-flash-next-w4b.hgn` with its 2.4 GiB quality sidecar, is deprecated
@@ -58,7 +58,7 @@ container starts serving instead of downloading.
    directory (preserved across re-runs).
 8. **Checkpoint state** — queries the HF repo for the checkpoint's current
    sha256 and, when a checkpoint is already on disk, judges completeness by
-   size. `./refresh.sh --verify` hashes an existing file on request.
+   size. `./bin/refresh.sh --verify` hashes an existing file on request.
 9. **Legacy quant** — a volume holding the deprecated w4b files gets one
    prompt to delete them. Without v2 on the volume that is what frees the
    room the download needs. With v2 already installed the two coexist, and
@@ -73,15 +73,15 @@ container starts serving instead of downloading.
     Arrived files are checked by exact byte size against the repo's live
     listing. The download includes only the files the configuration uses.
 
-**`--lowvram`:** `./setup.sh --lowvram` sets up the low VRAM model (ht43)
-with the 8-bit KV cache. `./run.sh --lowvram` forces the 8-bit KV cache for
+**`--lowvram`:** `./bin/setup.sh --lowvram` sets up the low VRAM model (ht43)
+with the 8-bit KV cache. `./bin/run.sh --lowvram` forces the 8-bit KV cache for
 one start without changing the model.
 
 **Ctrl-C is safe**: setup.sh traps it and says where things stand. Before the
 config is written, the only change is any bootloader edit you approved — run
-`./setup.sh` again to complete setup. After it is written, the message says the
+`./bin/setup.sh` again to complete setup. After it is written, the message says the
 config was saved. An interrupted weights download resumes when you re-run
-`./setup.sh` or `./run.sh`.
+`./bin/setup.sh` or `./bin/run.sh`.
 
 ## config.env reference
 
@@ -97,7 +97,7 @@ the shell's environment when a script runs keeps its value instead of what
 the config file says — so a one-off start needs no edit:
 
 ```bash
-HALOGEN_REASONING_EFFORT=medium ./run.sh
+HALOGEN_REASONING_EFFORT=medium ./bin/run.sh
 ```
 
 ```bash
@@ -117,19 +117,19 @@ HALOGEN_VISION_TOWER=1
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BIND_HOST` | `127.0.0.1` | The host address the API port is published on. `127.0.0.1` publishes on loopback only; `0.0.0.0` publishes on every interface; any other address this machine holds — a Tailscale address, for example — publishes on that address alone. Anything past loopback is reachable by others on that network, which is what the API key is for — setup offers one on every binding. Any IPv4 address is accepted; a host name or an IPv6 address is not. `./setup.sh` writes only `127.0.0.1` or `0.0.0.0`, so a re-run replaces a hand-written address. |
+| `BIND_HOST` | `127.0.0.1` | The host address the API port is published on. `127.0.0.1` publishes on loopback only; `0.0.0.0` publishes on every interface; any other address this machine holds — a Tailscale address, for example — publishes on that address alone. Anything past loopback is reachable by others on that network, which is what the API key is for — setup offers one on every binding. Any IPv4 address is accepted; a host name or an IPv6 address is not. `./bin/setup.sh` writes only `127.0.0.1` or `0.0.0.0`, so a re-run replaces a hand-written address. |
 | `PORT` | `8731` | Host port; mapped to the container's fixed API port 8731 (`-p 127.0.0.1:$PORT:8731`). The default matches the image's own API port, so host and container agree on one number. |
 | `MODELS_DIR` | `~/models/halogen-models` | Where the weights (~110 GiB) live and download into; mounted at `/models` in the container. setup.sh preserves it across re-runs. |
 | `CHECKPOINT_SHA256` | *(written by setup)* | The sha256 the HF repo currently lists for the checkpoint, queried live at every setup run. refresh.sh re-queries and compares — a difference means upstream shipped a new version (or your file is damaged). Offline setups leave it commented. |
 | `VISION_SHA256` | *(written by setup, vision only)* | Same idea for the vision sidecar. |
-| `HALOGEN_IMAGE` | set by setup | The image (and tag) run.sh starts. A pinned tag; `./refresh.sh` resolves a moving tag to its number and updates it. |
+| `HALOGEN_IMAGE` | set by setup | The image (and tag) run.sh starts. A pinned tag; `./bin/refresh.sh` resolves a moving tag to its number and updates it. |
 | `HALOGEN_CHECKPOINT` | `/models/qwen38-flash-next-v2.hgn` | The checkpoint the engine loads, as a path inside the container's `/models` volume. setup.sh writes the v2 path, or the ht43 path with `--lowvram`. The scripts read the base name to decide which files to check and which to leave out of a download, so a v2 volume never pulls w4b. Unset, the engine picks its own default. |
 | `HALOGEN_API_KEY` | *(setup offers one; unset = no key)* | Require an API key on the API port. Clients send it as `Authorization: Bearer <key>` (OpenAI-shaped clients) or `x-api-key: <key>` (Anthropic-shaped ones). `/health` stays open; every other route answers 401 without the key. Several keys may be comma-separated. **Set but empty refuses to start**, so `run.sh` drops an empty value rather than forwarding it. setup.sh generates `hl-gn-` plus 24 hex characters and asks before replacing an existing key on a re-run. `HALOGEN_API_KEY_FILE` is the alternative that reads the key from a mounted file so it stays out of the container's environment; set that one *or* `HALOGEN_API_KEY`, not both. |
 | `HALOGEN_KV_SLOTS` | `4` | Conversations generating at once. Each stream runs at its own speed; past 8 total throughput stops growing. |
-| `HALOGEN_KV8` | *(unset = off)* | The 8-bit KV cache: the attention cache's keys and values are kept in 8 bits instead of 16, which nearly halves its memory for a decode cost of about 1–2%. `./setup.sh --lowvram` writes `1`; `./run.sh --lowvram` forces it on for one start whatever the config says. Needs Halogen Flash 0.18.9 or newer. |
+| `HALOGEN_KV8` | *(unset = off)* | The 8-bit KV cache: the attention cache's keys and values are kept in 8 bits instead of 16, which nearly halves its memory for a decode cost of about 1–2%. `./bin/setup.sh --lowvram` writes `1`; `./bin/run.sh --lowvram` forces it on for one start whatever the config says. Needs Halogen Flash 0.18.9 or newer. |
 | `HALOGEN_KV_POOL_POSITIONS` | *(unset = the image's default)* | Advanced: the KV pool's size in positions — one pool shared by all slots. Unset uses the image's own sizing. |
 | `HALOGEN_VISION_TOWER` | *(unset = off)* | `1` loads the vision sidecar beside the checkpoint and enables image input on `/v1/chat/completions` and `/v1/responses`. |
-| `HALOGEN_REASONING_EFFORT` | *(unset = the model's own `xhigh`, recommended by the model card)* | Reasoning effort for a request that names none: `minimal`, `low`, `medium`, `high` or `xhigh`. setup.sh leaves it commented in config.env; uncomment it (e.g. `medium` to think less) or override per start (`HALOGEN_REASONING_EFFORT=medium ./run.sh`). A request that sends `reasoning_effort` wins; `/health` reports the effective default. |
+| `HALOGEN_REASONING_EFFORT` | *(unset = the model's own `xhigh`, recommended by the model card)* | Reasoning effort for a request that names none: `minimal`, `low`, `medium`, `high` or `xhigh`. setup.sh leaves it commented in config.env; uncomment it (e.g. `medium` to think less) or override per start (`HALOGEN_REASONING_EFFORT=medium ./bin/run.sh`). A request that sends `reasoning_effort` wins; `/health` reports the effective default. |
 | `HALOGEN_CTX` | *(unset = 262144)* | Advanced: the most context ONE request may use. The native context is the default; there is normally no reason to set this. |
 | `HALOGEN_MODEL_ID` | *(unset)* | Advanced: the model id at `/v1/models`. A label; useful to run two stacks on one host. |
 | `HALOGEN_EXTRA_ENV` | *(unset)* | Advanced: space-separated `KEY=value` pairs passed as extra `-e` arguments, for any `HALOGEN_*` variable this repo does not name (e.g. `HALOGEN_TEMPERATURE=1.0 HALOGEN_TOP_P=0.95 HALOGEN_TOP_K=20` for the model card's sampling settings). |
@@ -262,11 +262,11 @@ checkpoint. setup.sh offers to fetch and verify it when you enable vision;
 refresh.sh repairs or updates it if it goes missing or stale.
 
 All network steps are best-effort: offline never blocks setup or refresh, and
-the checkpoint is hashed only when you ask for it (`./refresh.sh --verify`).
+the checkpoint is hashed only when you ask for it (`./bin/refresh.sh --verify`).
 
 ## Container updates
 
-After `git pull`, `./refresh.sh`:
+After `git pull`, `./bin/refresh.sh`:
 
 1. Turns a `latest` pin into the exact version it points at and writes that
    version to `config.env`, so every message names a number. Then compares the
@@ -274,7 +274,7 @@ After `git pull`, `./refresh.sh`:
    an equal one is confirmed, and an older one asks **Upgrade to v0.20.7?** —
    yes takes it, no stays put. The prompt accepts only yes or no; a typed
    version is rejected and the question repeats. Another version is set with
-   `./refresh.sh --image 0.16.2`, which expands a bare tag such as `0.20.7` or
+   `./bin/refresh.sh --image 0.16.2`, which expands a bare tag such as `0.20.7` or
    `:latest` to a full reference. Naming a version older than the one in use
    asks **Downgrade to v0.16.2?** first, and the default is no. `config.env` is
    backed up to `backups/` first
@@ -304,9 +304,9 @@ After `git pull`, `./refresh.sh`:
    write it into the Engine section. A key that already exists is reported and
    left alone: rotating it would 401 every client and agent configured with
    the old value, which a refresh never does on its own. Rotate by running
-   `./setup.sh` or editing `config.env`.
+   `./bin/setup.sh` or editing `config.env`.
 5. Re-checks the checkpoint and the vision sidecar against the repo
    (Weights integrity above)
 
-An update is `git pull`, `./refresh.sh`, `./run.sh`: `run.sh` pulls the image
+An update is `git pull`, `./bin/refresh.sh`, `./bin/run.sh`: `run.sh` pulls the image
 when it is missing. Weights are never re-fetched for a new tag.
