@@ -35,7 +35,7 @@ done < <(
     {
         find . -maxdepth 1 -name '*.sh' -type f
         find ./lib ./tests ./.claude/hooks ./.githooks ./tests/fakebin -maxdepth 1 -type f \
-            \( -name '*.sh' -o -name 'pre-commit' -o -name 'podman' -o -name 'curl' \) 2>/dev/null
+            \( -name '*.sh' -o -name 'pre-commit' -o -name 'pre-push' -o -name 'podman' -o -name 'curl' \) 2>/dev/null
     } | sed 's|^\./||' | sort -u
 )
 

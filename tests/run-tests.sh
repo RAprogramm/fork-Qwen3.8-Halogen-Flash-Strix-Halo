@@ -64,6 +64,55 @@ grep -q 'check\.sh' "$ROOT/.github/workflows/ci.yml" \
 grep -q 'shellcheck -S\|run-tests' "$ROOT/.github/workflows/ci.yml" \
     && bad "CI still runs a check of its own" || ok "CI runs no check outside that script"
 
+echo "== pre-push hook (a bare origin and two clones in the sandbox)"
+[ -x "$ROOT/.githooks/pre-push" ] \
+    && ok "the pre-push hook is runnable" || bad "the pre-push hook is missing or not executable"
+PP="$SANDBOX/push"
+git init -q --bare "$PP/origin"
+git init -q -b main "$PP/one"
+git -C "$PP/one" config user.email t@t
+git -C "$PP/one" config user.name t
+git -C "$PP/one" remote add origin "$PP/origin"
+printf 'one\n' >"$PP/one/f.txt"
+git -C "$PP/one" add f.txt
+git -C "$PP/one" commit -qm base
+git -C "$PP/one" push -q -u origin main
+git clone -q "$PP/origin" "$PP/two"
+git -C "$PP/two" config user.email t@t
+git -C "$PP/two" config user.name t
+cp "$ROOT/.githooks/pre-push" "$PP/one/.git/hooks/pre-push"
+printf 'changelog\n' >"$PP/two/CHANGELOG.md"
+git -C "$PP/two" add CHANGELOG.md
+git -C "$PP/two" commit -qm changelog
+git -C "$PP/two" push -q origin main
+printf 'two\n' >"$PP/one/f.txt"
+git -C "$PP/one" commit -qam mine
+if git -C "$PP/one" push origin main >/dev/null 2>&1; then
+    bad "the push behind a changelog commit was not stopped"
+else
+    ok "the push behind a changelog commit is stopped with the branch rebased"
+fi
+[ "$(git -C "$PP/one" log --format=%s -2 | head -1)" = "mine" ] \
+    && [ "$(git -C "$PP/one" log --format=%s -2 | tail -1)" = "changelog" ] \
+    && ok "the branch sits on the changelog commit now" || bad "the rebase did not land the branch on origin"
+git -C "$PP/one" push -q origin main \
+    && ok "the second push is a fast-forward and lands" || bad "the second push was refused"
+git -C "$PP/two" pull -q --rebase origin main
+printf 'foreign\n' >"$PP/two/foreign.txt"
+git -C "$PP/two" add foreign.txt
+git -C "$PP/two" commit -qm other
+git -C "$PP/two" push -q origin main
+printf 'three\n' >"$PP/one/f.txt"
+git -C "$PP/one" commit -qam mine2
+if git -C "$PP/one" push origin main >/dev/null 2>&1; then
+    bad "a push behind someone else's work went through"
+else
+    ok "a foreign commit stops the push without a rebase"
+fi
+[ "$(git -C "$PP/one" log --format=%s -2 | head -1)" = "mine2" ] \
+    && [ "$(git -C "$PP/one" log --format=%s -2 | tail -1)" = "mine" ] \
+    && ok "the branch stayed where it was" || bad "the hook rebased over foreign work"
+
 echo "== registry (single source of truth)"
 if [ "${#MODEL_KEYS[@]}" -ge 1 ]; then
     ok "MODEL_KEYS lists ${#MODEL_KEYS[@]} models"

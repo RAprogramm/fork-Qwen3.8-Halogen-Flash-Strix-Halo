@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# pre-push — land pushes that race the changelog commit CI lands after a push.
+#
+# CI rebuilds CHANGELOG.md from the history on every push to main and commits
+# it. A branch built before that commit is then always behind, and git refuses
+# the next push with "fetch first". This hook fetches and, when the only
+# commits it is missing are those generated changelog commits (they touch
+# nothing but CHANGELOG.md), it rebases onto them and stops this push with one
+# line: the next git push is a fast-forward and lands. Anything else new on
+# the remote is work this branch did not build on — the push stops and says
+# to pull by hand. Uncommitted changes are never rebased over.
+set -uo pipefail
+
+# Only a push of the checked-out branch to its own upstream is our business:
+# a tag-only or other-branch push passes through untouched.
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
+[ -n "$branch" ] && [ "$branch" != "HEAD" ] || exit 0
+if ! grep -q "^refs/heads/$branch "; then
+    exit 0
+fi
+
+remote="$(git config "branch.$branch.remote" 2>/dev/null)" || exit 0
+[ -n "$remote" ] || exit 0
+git fetch -q "$remote" "$branch" 2>/dev/null || exit 0
+
+upstream="$(git rev-parse -q --verify "refs/remotes/$remote/$branch")" || exit 0
+behind="$(git rev-list --count "HEAD..$upstream")" || behind=0
+[ "$behind" -gt 0 ] || exit 0
+
+other=""
+for c in $(git rev-list "HEAD..$upstream"); do
+    files="$(git show --pretty=format: --name-only "$c" | sed '/^$/d')"
+    rest="$(printf '%s\n' "$files" | grep -v '^CHANGELOG\.md$' || true)"
+    if [ -n "$files" ] && [ -z "$rest" ]; then
+        continue
+    fi
+    other="${rest:-a commit that touches no files ($c)}"
+    break
+done
+if [ -n "$other" ]; then
+    echo "The remote has work this branch was not built on:" >&2
+    printf '  %s\n' $other >&2
+    echo "Pull deliberately, then push: git pull --rebase && git push" >&2
+    exit 1
+fi
+
+if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "You have uncommitted changes, and the remote only carries the" >&2
+    echo "generated changelog commit. Commit or stash, then push again." >&2
+    exit 1
+fi
+
+if git rebase -q "$upstream"; then
+    echo "Rebased onto the generated changelog commit(s) ($behind). Push again: git push" >&2
+else
+    echo "The rebase did not finish. Sort it out, then push." >&2
+fi
+exit 1
