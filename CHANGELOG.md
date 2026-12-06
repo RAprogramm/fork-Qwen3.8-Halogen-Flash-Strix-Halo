@@ -5,6 +5,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
+- categorize the commands, generate the README table, automate the plugin bump
 - a tidy layout and a README that says what this fork is for
 - a pre-push hook that lands a push racing the changelog commit
 - run every check from one script before a commit lands
@@ -56,12 +57,14 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Documentation
+- commands grouped by category, an OpenCode todo
 - say Halogen up front and name the hardware it is validated on
 - show argument levels and grouping in the help listing
 - describe the search service and the plugin commands
 
 
 ### Fixed
+- synced doc paths, tightened the machine config folder
 - one place for the boot rebuild, the env extras and the download repo
 - name the bare origin branch in the pre-push test
 - bump the plugin version so update serves the fixed manifest
