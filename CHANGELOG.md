@@ -57,6 +57,9 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Documentation
+- every badge leads to what it names
+- host the banner in the repo, link the engine author's site
+- point the performance links at where the anchors actually live
 - commands grouped by category, an OpenCode todo
 - say Halogen up front and name the hardware it is validated on
 - show argument levels and grouping in the help listing
@@ -92,10 +95,15 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Maintenance
+- bump the halogen plugin to 1.0.2 [skip ci]
 - regenerate the changelog on push and fixture the NPU models
 - fetch the full history so the changelog gate sees every commit
 - run with least permissions and no stored credentials
 - name the marketplace after the account
+
+
+### Other
+- Merge branch 'main' of github.com:RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo
 
 
 ### Tests
