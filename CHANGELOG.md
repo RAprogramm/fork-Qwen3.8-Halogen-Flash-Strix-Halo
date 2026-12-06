@@ -55,6 +55,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- one place for the boot rebuild, the env extras and the download repo
 - name the bare origin branch in the pre-push test
 - bump the plugin version so update serves the fixed manifest
 - make the plugin author an object the schema accepts
