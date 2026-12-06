@@ -756,6 +756,47 @@ if command -v git-cliff >/dev/null; then
         && ok "a changelog-only commit stays out of the changelog" || bad "the refresh listed itself"
 fi
 
+echo "== hf CLI ladder (fake hf and uvx decide the outcome)"
+# The ladder's own PATH, so the machine's real hf/uvx cannot vote.
+HFBIN="$SANDBOX/hfbin"
+HFDIR="$SANDBOX/hfdir"
+mkdir -p "$HFBIN" "$HFDIR"
+hf_outcome() {
+    (
+        PATH="$HFBIN"
+        hf_cli_fetch "$HFDIR" --exclude some.file >/dev/null 2>&1
+        printf '%s' "$HF_CLI_FETCHED"
+    )
+}
+cat >"$HFBIN/hf" <<'EOF'
+#!/bin/bash
+exit "${HFS_FAKE_HF_RC:-0}"
+EOF
+chmod +x "$HFBIN/hf"
+HFS_FAKE_HF_RC=0 hf_outcome >"$SANDBOX/hf-out"
+[ "$(cat "$SANDBOX/hf-out")" = "yes" ] \
+    && ok "a working host hf CLI counts as the download" || bad "a working hf was not trusted: $(cat "$SANDBOX/hf-out")"
+HFS_FAKE_HF_RC=3 hf_outcome >"$SANDBOX/hf-out"
+[ "$(cat "$SANDBOX/hf-out")" = "failed" ] \
+    && ok "a failing host hf stops the attempt" || bad "a failing hf was waved through: $(cat "$SANDBOX/hf-out")"
+rm "$HFBIN/hf"
+cat >"$HFBIN/uvx" <<'EOF'
+#!/bin/bash
+[ "$1" = hf ] || exit 64
+exit "${HFS_FAKE_UVX_RC:-0}"
+EOF
+chmod +x "$HFBIN/uvx"
+HFS_FAKE_UVX_RC=0 hf_outcome >"$SANDBOX/hf-out"
+[ "$(cat "$SANDBOX/hf-out")" = "yes" ] \
+    && ok "a working uvx hf counts as the download" || bad "a working uvx was not trusted: $(cat "$SANDBOX/hf-out")"
+HFS_FAKE_UVX_RC=3 hf_outcome >"$SANDBOX/hf-out"
+[ "$(cat "$SANDBOX/hf-out")" = "failed-uvx" ] \
+    && ok "a failing uvx falls through instead of ending the attempt" || bad "a failing uvx ended the attempt: $(cat "$SANDBOX/hf-out")"
+rm "$HFBIN/uvx"
+hf_outcome >"$SANDBOX/hf-out"
+[ "$(cat "$SANDBOX/hf-out")" = "none" ] \
+    && ok "no CLI on the path falls through" || bad "a missing ladder claimed a download: $(cat "$SANDBOX/hf-out")"
+
 echo "== weights freshness (fake Hugging Face listing)"
 WF="$SANDBOX/wf"
 mkdir -p "$WF/models"
