@@ -30,6 +30,8 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Changed
+- the setup flow reads as eight named phases
+- one lib part per concern, common.sh only sources them
 - one hf CLI ladder, one folder reader, one manifest parser
 - shared podman, setup and legacy-file asks
 - one helper per repeated shape, from ports to start logs
@@ -92,6 +94,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Tests
+- cover the hf CLI ladder, all four outcomes
 - cover the start, stop, switch, and settings paths with stand-ins
 - add a read-only test suite
 
