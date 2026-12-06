@@ -12,10 +12,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 TARGET="${1:-}"
 CONFIRM="${2:-}"
-case " ${MODEL_KEYS[*]} " in
-    *" $TARGET "*) ;;
-    *) echo "Usage: ./delete.sh [$(IFS='|'; printf '%s' "${MODEL_KEYS[*]}")] [confirm]" >&2; exit 1 ;;
-esac
+if ! is_model_key "$TARGET"; then
+    echo "Usage: ./delete.sh [$(IFS='|'; printf '%s' "${MODEL_KEYS[*]}")] [confirm]" >&2
+    exit 1
+fi
 
 declare -n label="MODEL_LABEL_$TARGET"
 declare -n container="MODEL_CONTAINER_$TARGET"

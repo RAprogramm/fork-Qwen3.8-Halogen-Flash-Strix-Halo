@@ -67,24 +67,13 @@ MODEL_CTX_qwen=""
 MODEL_CTX_inkling="524288"
 
 model_dir() { # <key> — the folder the model's files live in
-    local key="$1" v="" src
-    # The environment wins over the config file:
-    #   MODELS_DIR=/somewhere ./run.sh
-    # overrides what setup.sh wrote for this start.
-    if [[ -n "${MODELS_DIR+x}" && -n "${MODELS_DIR:-}" && "$key" == "qwen" ]]; then
-        printf '%s' "$MODELS_DIR"
-        return 0
-    fi
-    case "$key" in
-        qwen)
-            src="$HFS_ROOT/config.env"
-            [ -f "$src" ] || src="$HFS_CONFIG_FALLBACK"
-            [ -f "$src" ] && v=$(grep -m1 '^MODELS_DIR=' "$src" | cut -d= -f2-)
-            [ -n "$v" ] || v="$HOME/models/halogen-models"
-            ;;
-        inkling) v="$HOME/models/halogen-inkling" ;;
+    # The main model's folder follows the settings: the environment wins over
+    # the config file (MODELS_DIR=/somewhere ./run.sh), the config wins over
+    # the default — the same precedence server_setting reads with.
+    case "$1" in
+        qwen)    server_setting MODELS_DIR "$HOME/models/halogen-models" ;;
+        inkling) printf '%s' "$HOME/models/halogen-inkling" ;;
     esac
-    printf '%s' "$v"
 }
 
 is_model_key() { # <key> — true when the registry knows this model
@@ -1465,6 +1454,39 @@ hf_download_excludes() {
     fi
 }
 
+# hf_cli_fetch <dir> <hf-download-args...> — fetch through the host 'hf' CLI,
+# then the PyPI 'uvx hf', with the two failure rules both downloads share: a
+# failing host CLI ends the attempt, a failing uvx does not — its first run
+# resolves the package from PyPI, so a network failure there is not a failed
+# download. Offline mode is cleared so a download is always a download.
+# On return HF_CLI_FETCHED says what happened: "yes" (something downloaded),
+# "failed" (the host CLI ran and failed — the caller stops),
+# "failed-uvx" (uvx ran and failed — the caller falls through),
+# "none" (neither CLI is installed).
+hf_cli_fetch() {
+    HF_CLI_FETCHED=none
+    local dir="$1"
+    shift
+    if have hf; then
+        info "Downloading with the host 'hf' CLI (resumes if interrupted)..."
+        if HF_HUB_OFFLINE=0 hf download "$HF_REPO_ID" "$@" --local-dir "$dir"; then
+            HF_CLI_FETCHED=yes
+        else
+            HF_CLI_FETCHED=failed
+        fi
+        return 0
+    fi
+    if have uvx; then
+        info "Downloading with 'uvx hf' (resumes if interrupted)..."
+        if HF_HUB_OFFLINE=0 uvx hf download "$HF_REPO_ID" "$@" --local-dir "$dir"; then
+            HF_CLI_FETCHED=yes
+        else
+            HF_CLI_FETCHED=failed-uvx
+            warn "'uvx hf' failed (PyPI unreachable?) — falling back."
+        fi
+    fi
+}
+
 # hf_download_models <dest-dir> [image] [vision 0|1] [checkpoint-base-name]
 # Fetch the weights repo into <dest-dir> with the same command the engine's
 # entrypoint runs for HALOGEN_DOWNLOAD:
@@ -1489,24 +1511,13 @@ hf_download_models() {
         fi
     done < <(hf_download_excludes "$vision" "$ck")
 
-    if have hf; then
-        info "Downloading the weights with the host 'hf' CLI (resumes if interrupted)..."
-        HF_HUB_OFFLINE=0 hf download "$HF_REPO_ID" --local-dir "$dir" "${excludes[@]}"
-        return $?
-    fi
-
-    # 'hf' on PyPI is the official CLI, published by Hugging Face and pinned
-    # to the huggingface_hub library — the same tool the host package provides.
-    # Tried before the container because it needs no image pull, but its first
-    # run resolves the package from PyPI: a failure there is not a failed
-    # download, so fall through instead of ending the attempt.
-    if have uvx; then
-        info "Downloading the weights with 'uvx hf' (resumes if interrupted)..."
-        if HF_HUB_OFFLINE=0 uvx hf download "$HF_REPO_ID" --local-dir "$dir" "${excludes[@]}"; then
-            return 0
-        fi
-        warn "'uvx hf' failed (PyPI unreachable?) — falling back to the image."
-    fi
+    # The host CLIs first — one ladder, shared with hf_fetch_file.
+    hf_cli_fetch "$dir" "${excludes[@]}"
+    case "$HF_CLI_FETCHED" in
+        yes)    return 0 ;;
+        failed) return 1 ;;
+        # failed-uvx and none fall through: the image, then curl.
+    esac
 
     if have podman && [[ -n "$image" ]] && podman image exists "$image" 2>/dev/null; then
         info "Downloading the weights with the engine image's own 'hf' (resumes if interrupted)..."
@@ -1645,22 +1656,13 @@ hf_fetch_file() {
         rm -f "$fpath"
     fi
 
-    if have hf; then
-        if ! hf download "$HF_REPO_ID" "$file" --local-dir "$dir"; then
-            warn "Download failed: $file"
-            return 1
-        fi
-        fetched=true
-    elif have uvx; then
-        # The official 'hf' CLI from PyPI. Its first run resolves the
-        # package over the network, so a failure here is not a failed
-        # download: fall through to curl rather than give up.
-        if uvx hf download "$HF_REPO_ID" "$file" --local-dir "$dir"; then
-            fetched=true
-        else
-            warn "'uvx hf' failed (PyPI unreachable?) — trying curl."
-        fi
-    fi
+    # The host CLIs first — one ladder, shared with hf_download_models.
+    hf_cli_fetch "$dir" "$file"
+    case "$HF_CLI_FETCHED" in
+        yes)    fetched=true ;;
+        failed) warn "Download failed: $file"; return 1 ;;
+        # failed-uvx and none fall through to curl.
+    esac
 
     if [[ "$fetched" != "true" ]]; then
         if have curl; then

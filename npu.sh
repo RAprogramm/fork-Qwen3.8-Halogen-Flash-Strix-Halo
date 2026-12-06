@@ -100,6 +100,13 @@ for line in open(manifest_path):
 
 sel = [m for m in order if m in want]
 extra = [m for m in want if m not in models]
+
+if mode == "tasks":
+    for mid in order:
+        if not want or mid in want:
+            print(f"{mid} {models[mid]['task'] or '-'}")
+    raise SystemExit
+
 if mode not in ("need", "total"):
     # A number is asked for in those two modes, so nothing but the number prints.
     for m in extra:
@@ -268,8 +275,8 @@ cmd_probe() {
         echo "The server holds no sidecar model: the NPU is not loaded. ./npu.sh host-check says why."
         return 0
     }
-    HFS_PORT="$port" HFS_KEY="${key:-}" HFS_MANIFEST="$MANIFEST_CACHE" HFS_SIDES="$sides" \
-        python3 -I - <<'PYEOF' || true
+    HFS_PORT="$port" HFS_KEY="${key:-}" HFS_TASKS="$(manifest_py tasks "$sides" "" 2>/dev/null || true)" \
+        HFS_SIDES="$sides" python3 -I - <<'PYEOF' || true
 import json, os, struct, time, urllib.error, urllib.request
 
 port, key = os.environ["HFS_PORT"], os.environ["HFS_KEY"]
@@ -299,15 +306,10 @@ def silent_wav(seconds=1):
     return hdr + data
 
 tasks = {}
-try:
-    for line in open(os.environ["HFS_MANIFEST"]):
-        p = line.split()
-        if p[:1] == ["model"]:
-            for kv in p[2:]:
-                if kv.startswith("task="):
-                    tasks[p[1]] = kv[5:]
-except OSError:
-    pass
+for line in os.environ["HFS_TASKS"].splitlines():
+    mid, _, task = line.partition(" ")
+    if mid:
+        tasks[mid] = task
 
 side = [i.strip() for i in os.environ["HFS_SIDES"].split(",") if i.strip()]
 

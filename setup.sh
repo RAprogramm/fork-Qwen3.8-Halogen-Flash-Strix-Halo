@@ -194,17 +194,23 @@ join_names() {
     printf '%s' "$out"
 }
 
+required_cmd() { # <entry> — the command a "<cmd>:<pkg>:<why>" entry tests
+    printf '%s' "${1%%:*}"
+}
+
+required_pkg() { # <entry> — the package the entry installs
+    local rest="${1#*:}"
+    printf '%s' "${rest%%:*}"
+}
+
 missing_pkgs=()
 missing_names=()
 for entry in "${REQUIRED_TOOLS[@]}"; do
-    cmd="${entry%%:*}"
-    rest="${entry#*:}"
-    pkg="${rest%%:*}"
-    if have "$cmd"; then
-        ok "$pkg present"
+    if have "$(required_cmd "$entry")"; then
+        ok "$(required_pkg "$entry") present"
     else
-        missing_names+=("$pkg")
-        missing_pkgs+=("$(pkg_for_distro "$pkg")")
+        missing_names+=("$(required_pkg "$entry")")
+        missing_pkgs+=("$(pkg_for_distro "$(required_pkg "$entry")")")
     fi
 done
 
@@ -221,11 +227,8 @@ fi
 # Required means required: re-check rather than trust the install exit code.
 still_missing=()
 for entry in "${REQUIRED_TOOLS[@]}"; do
-    cmd="${entry%%:*}"
-    rest="${entry#*:}"
-    pkg="${rest%%:*}"
-    if ! have "$cmd"; then
-        still_missing+=("$pkg")
+    if ! have "$(required_cmd "$entry")"; then
+        still_missing+=("$(required_pkg "$entry")")
     fi
 done
 if ((${#still_missing[@]} > 0)); then
