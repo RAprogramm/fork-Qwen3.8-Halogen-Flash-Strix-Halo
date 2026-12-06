@@ -107,6 +107,12 @@ case "$OS_ID" in
     *)             OS_LABEL="${PRETTY_NAME:-$OS_ID}" ;;
 esac
 
+
+# The setup flow, one phase per function: the questions, the host
+# checks, the config write, the fetch, and the report. Every variable
+# the phases share is global, so the order below is the flow itself.
+
+install_required_tools() {
 # ── Package installs ─────────────────────────────────────────────────────────
 # The packages this setup needs carry the same name on all three distros, with
 # one exception: Arch names its Python package 'python' (it provides the
@@ -249,7 +255,9 @@ if ((${#still_missing[@]} > 0)); then
     esac
 fi
 ok "All required tools are in place."
+}
 
+check_host_readiness() {
 # ── Detect hardware / kernel ─────────────────────────────────────────────────
 echo ""
 echo "============================================"
@@ -565,7 +573,9 @@ if [[ "${NEEDS_REBOOT_NOW}" == "true" || "${NEEDS_RELOGIN}" == "true" ]]; then
     exit 0
 fi
 echo ""
+}
 
+ask_server_config() {
 # ── Step 1: Network binding ──────────────────────────────────────────────────
 info "=== Step 1: Network binding ==="
 echo "  1) localhost — only accessible on this machine"
@@ -675,7 +685,9 @@ while true; do
     fi
 done
 echo ""
+}
 
+ask_weights_location() {
 # ── Step 5: Weights location ─────────────────────────────────────────────────
 info "=== Step 5: Weights ==="
 # The fallback default used when the user asks to choose a different
@@ -780,7 +792,9 @@ if [[ "$HALOGEN_VISION_TOWER" == "1" ]]; then
     fi
 fi
 echo ""
+}
 
+survey_weights() {
 # ── Existing checkpoint check ────────────────────────────────────────────────
 # A complete checkpoint means ./run.sh downloads nothing, so the ~130 GiB
 # free-disk requirement does not apply. Completeness is judged by size: the
@@ -860,7 +874,9 @@ if [[ "$CK_NEEDS_DOWNLOAD" == "true" ]]; then
 else
     ok "Model already in place. No download needed."
 fi
+}
 
+write_config_file() {
 # ── Write config ─────────────────────────────────────────────────────────────
 info "=== Writing config ==="
 
@@ -967,7 +983,9 @@ if [[ -n "$(git -C "$SCRIPT_DIR" rev-parse --git-dir 2>/dev/null)" ]]; then
         ok "Commit checks: core.hooksPath already set to $(git -C "$SCRIPT_DIR" config --get core.hooksPath)"
     fi
 fi
+}
 
+fetch_everything() {
 # ── Fetch phase: image, weights, vision sidecar ──────────────────────────────
 info "=== Fetch phase: container image ==="
 if podman image exists "$DEFAULT_IMAGE" 2>/dev/null; then
@@ -1083,7 +1101,9 @@ if [[ "$HALOGEN_VISION_TOWER" == "1" ]]; then
     fi
     echo ""
 fi
+}
 
+report_summary() {
 # ── Summary ──────────────────────────────────────────────────────────────────
 echo "============================================"
 if [[ "$WEIGHTS_READY" == "true" ]]; then
@@ -1145,3 +1165,14 @@ if [[ "$NEEDS_REBOOT" == "true" ]]; then
     printf '%s\n' "    cat /proc/cmdline | tr ' ' '\\n' | grep -E 'iommu|ttm|amdgpu'"
     echo ""
 fi
+}
+
+require_not_root
+install_required_tools
+check_host_readiness
+ask_server_config
+ask_weights_location
+survey_weights
+write_config_file
+fetch_everything
+report_summary
