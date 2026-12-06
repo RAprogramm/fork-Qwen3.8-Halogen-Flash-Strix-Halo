@@ -7,10 +7,10 @@
 <img width="1280" height="640" alt="Halogen Flash banner" src="docs/assets/halogen-banner.jpg" />
 
 [![Checks](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml/badge.svg)](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/actions/workflows/ci.yml)
-![Validated on](https://img.shields.io/badge/validated%20on-Ryzen%20AI%20Max%2B%20395%20%C2%B7%20128%20GB%20%C2%B7%20GPU%20%2B%20NPU-8A2BE2)
-![Engine](https://img.shields.io/badge/engine-Halogen%20Flash%20Server-00A67E)
-![Plugin](https://img.shields.io/badge/Claude%20Code-plugin%20%2Fhalogen-00A67E)
-![License](https://img.shields.io/badge/license-MIT-green)
+[![Validated on](https://img.shields.io/badge/validated%20on-Ryzen%20AI%20Max%2B%20395%20%C2%B7%20128%20GB%20%C2%B7%20GPU%20%2B%20NPU-8A2BE2)](https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html)
+[![Engine](https://img.shields.io/badge/engine-Halogen%20Flash%20Server-00A67E)](https://github.com/peonist-ai/halogen-flash-server)
+[![Plugin](https://img.shields.io/badge/Claude%20Code-plugin%20%2Fhalogen-00A67E)](https://github.com/RAprogramm/ccplugins)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/RAprogramm/fork-Qwen3.8-Halogen-Flash-Strix-Halo/blob/main/LICENSE)
 
 </div>
 
