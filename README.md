@@ -74,7 +74,7 @@ The upstream [claudejaune/Qwen3.8-Halogen-Flash-Strix-Halo](https://github.com/c
 | **Settings that outlive updates** | `config.env` and search settings are mirrored to a machine-level folder, so a plugin update never loses them |
 | **Diagnostics** | `status.sh` with live metrics (tok/s, KV cache, slots), `log.sh` to follow the model, start logs pruned to the newest ten |
 | **Quant migrations** | guided v2 / ht43 / legacy w4b handling in `setup.sh` and `refresh.sh` |
-| **Repo hygiene** | one `scripts/check.sh` (190+ tests, shellcheck), shared `pre-commit` + `pre-push` hooks, CI, changelog generated from history |
+| **Repo hygiene** | one `scripts/check.sh` (test suite + shellcheck), shared `pre-commit` + `pre-push` hooks, CI, changelog generated from history |
 
 ---
 
@@ -118,8 +118,8 @@ The `/halogen` surface, generated from the plugin's command files (`./scripts/re
 | Server | `/halogen:start (run)` | Start the server and wait until the model answers |
 | Server | `/halogen:stop` | Stop the running model |
 | Server | `/halogen:restart (reload)` | Restart the server so it picks up new settings |
-| Models | `/halogen:use [qwen\|inkling] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
 | Server | `/halogen:serve` | Serve only the NPU's small models — the big checkpoint stays on disk |
+| Models | `/halogen:use [qwen\|inkling] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
 | Models | `/halogen:models` | List the models Peonist AI publishes on Hugging Face |
 | Models | `/halogen:installed` | List the models downloaded to this machine |
 | Models | `/halogen:delete [qwen\|inkling] [confirm]` | Delete a downloaded model (asks to confirm first) |
@@ -173,7 +173,7 @@ flowchart LR
     B --> L["lib/ registry + config + weights"]
 ```
 
-One container answers on one port. The big checkpoint and the NPU's small models are slots in the same server: `serve` starts with the small models alone so the machine is useful at boot, and `run.sh` moves the coder model in later.
+One container answers on one port. The big checkpoint and the NPU's small models are slots in the same server: `serve` starts with the small models alone so the machine is useful at boot, and `./bin/run.sh` moves the coder model in later.
 
 ---
 

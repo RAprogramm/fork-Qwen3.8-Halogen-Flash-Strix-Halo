@@ -42,7 +42,10 @@ for path in glob.glob(os.path.join(commands_dir, "*.md")):
         cmd += f" ({fields['aliases']})"
     rows.append((int(fields.get("order", 50)), name, cmd, fields.get("description", ""),
                  fields.get("category", "Other")))
-rows.sort(key=lambda r: (r[0], r[1]))
+# The categories read in one stable order, so neither the table nor the
+# plain listing ever mixes them.
+cat_rank = {c: i for i, c in enumerate(["Server", "Models", "Setup", "Help"])}
+rows.sort(key=lambda r: (cat_rank.get(r[4], 50), r[0], r[1]))
 
 def cell(s):
     return s.replace("|", "\\|").replace("\n", " ")
