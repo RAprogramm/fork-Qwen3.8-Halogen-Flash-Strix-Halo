@@ -30,6 +30,8 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Changed
+- shared podman, setup and legacy-file asks
+- one helper per repeated shape, from ports to start logs
 - name the empty slot plainly and keep only the newest start logs
 - keep one server name and treat the checkpoint as a slot in it
 - patch the boot entries in place instead of rebuilding them
