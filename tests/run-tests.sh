@@ -252,11 +252,15 @@ check "stop with nothing running says so" "No running Halogen Flash" fakes "$REP
 fake_reset; fake_state "halogen-flash running rm alone"
 check "status names the small models served alone" "the NPU models alone" fakes "$REPO/status.sh"
 
+# The device seam stands in for /dev/accel/accel0: a CI runner has no NPU,
+# and these two checks test the port rules, not the device gate.
 fake_reset; fake_state "halogen-flash running rm alone"
-check "serve says the small models are served already" "served already" fakes "$REPO/npu.sh" serve
+check "serve says the small models are served already" "served already" \
+    fakes env HALOGEN_NPU_DEVICE=/dev/null "$REPO/npu.sh" serve
 
 fake_reset; fake_state "halogen-flash running"
-check "serve yields the port to a full model" "Run ./stop.sh first" fakes "$REPO/npu.sh" serve
+check "serve yields the port to a full model" "Run ./stop.sh first" \
+    fakes env HALOGEN_NPU_DEVICE=/dev/null "$REPO/npu.sh" serve
 
 fake_reset; fake_state "halogen-flash running rm alone" "halogen-search running -"
 check "a bare start fills the empty slot" "runs without a checkpoint" \
