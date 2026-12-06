@@ -13,9 +13,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/common.sh"
 
 COMMANDS_DIR="${1:-$SCRIPT_DIR/../.claude-plugin/commands}"
+if [ "${1:-}" = "--markdown" ]; then
+    shift
+    COMMANDS_DIR="${1:-$SCRIPT_DIR/../.claude-plugin/commands}"
+    HFS_HELP_FORMAT=markdown
+else
+    HFS_HELP_FORMAT=plain
+fi
 HFS_MODEL_KEYS="${MODEL_KEYS[*]}"
 HFS_EXAMPLE_MODEL="${MODEL_KEYS[1]:-${MODEL_KEYS[0]}}"
-export HFS_MODEL_KEYS HFS_EXAMPLE_MODEL
+export HFS_HELP_FORMAT HFS_MODEL_KEYS HFS_EXAMPLE_MODEL
 
 python3 - "$COMMANDS_DIR" <<'PY'
 import glob, os, re, sys
@@ -33,17 +40,27 @@ for path in glob.glob(os.path.join(commands_dir, "*.md")):
         cmd += " " + fields["argument-hint"]
     if fields.get("aliases"):
         cmd += f" ({fields['aliases']})"
-    rows.append((int(fields.get("order", 50)), name, cmd, fields.get("description", "")))
+    rows.append((int(fields.get("order", 50)), name, cmd, fields.get("description", ""),
+                 fields.get("category", "Other")))
 rows.sort(key=lambda r: (r[0], r[1]))
+
+def cell(s):
+    return s.replace("|", "\\|").replace("\n", " ")
+
+if os.environ["HFS_HELP_FORMAT"] == "markdown":
+    print("| Category | Command | Description |")
+    print("|---|---|---|")
+    for _, _, cmd, desc, cat in rows:
+        print(f"| {cell(cat)} | `{cell(cmd)}` | {cell(desc) or '-'} |")
+    raise SystemExit
 
 width = max([len(r[2]) for r in rows] + [len("/halogen")]) + 2
 print("Commands:")
-print()
-previous = None
-for order, _, cmd, desc in rows:
-    if previous is not None and order - previous >= 10:
-        print()
-    previous = order
+previous_cat = None
+for _, _, cmd, desc, cat in rows:
+    if cat != previous_cat:
+        print(f"\n{cat}:")
+        previous_cat = cat
     print(f"  {cmd.ljust(width)}{desc}")
 print()
 print("  Bare /halogen shows what runs now; /halogen <command> works too")

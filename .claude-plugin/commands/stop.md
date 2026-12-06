@@ -1,4 +1,5 @@
 ---
+category: Server
 description: Stop the running model
 order: 21
 ---

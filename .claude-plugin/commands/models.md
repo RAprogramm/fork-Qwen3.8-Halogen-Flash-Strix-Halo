@@ -1,4 +1,5 @@
 ---
+category: Models
 description: List the models Peonist AI publishes on Hugging Face
 order: 30
 ---

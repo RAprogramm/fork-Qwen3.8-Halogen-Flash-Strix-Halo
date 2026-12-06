@@ -1,4 +1,5 @@
 ---
+category: Help
 description: List all Halogen Flash commands with one line each
 order: 90
 ---

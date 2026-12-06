@@ -99,25 +99,35 @@ The upstream [claudejaune/Qwen3.8-Halogen-Flash-Strix-Halo](https://github.com/c
 
 ---
 
+## How it runs day to day
+
+The server needs **no terminal of its own**:
+
+1. **At login the NPU models come up by themselves** — `./bin/npu.sh autostart on` writes a user unit that serves the small models alone, so the machine answers the moment it boots.
+2. **For coding, just say `/halogen start` in Claude Code** (or run `./bin/run.sh`): the big model takes the port back from the NPU-only server, and the chat waits until it answers.
+3. **Switch and manage everything from the same chat**: `/halogen:use inkling`, `/halogen:stop`, `/halogen:restart`, `/halogen:serve` to give the port back to the small models, `/halogen status` to see what answers.
+
 ## Command reference
 
-| Command | What it does |
-|---|---|
-| `./bin/setup.sh` | interactive onboarding: tools, kernel params, config, weights |
-| `./bin/run.sh` | start the main model (foreground; `--log`, `--lowvram`) |
-| `./bin/use.sh <model>` | start detached and wait until it answers (`--force` restarts) |
-| `./bin/switch.sh [model]` | switch to another registry model |
-| `./bin/stop.sh` | stop the running model and its search service |
-| `./bin/status.sh` | what answers now, with live metrics |
-| `./bin/log.sh` | follow the running model's output (`--all` from the first line) |
-| `./bin/refresh.sh` | update image + weights after `git pull` |
-| `./bin/npu.sh` | NPU sidecars: `serve`, `status`, `list`, `check`, `fetch`, `probe`, `host-check`, `host-install`, `autostart` |
-| `./bin/search.sh` | local web search for Claude Code: `install`, `start`, `stop`, `status`, `test` |
-| `./bin/installed.sh` | models on this machine |
-| `./bin/models.sh` | models the engine author publishes on Hugging Face |
-| `./bin/delete.sh <model>` | delete a downloaded model (two-step, with confirm) |
-| `./bin/init.sh` | check the machine, name the next step, wire Claude Code |
-| `./scripts/check.sh` | every repo check in one run (`--full` adds the changelog gate) |
+The `/halogen` surface, generated from the plugin's command files (`./scripts/readme.sh` rebuilds it; CI checks it never drifts):
+
+<!-- commands:start -->
+| Category | Command | Description |
+|---|---|---|
+| Server | `/halogen:status` | Show which model runs right now, with port and version |
+| Server | `/halogen:start (run)` | Start the server and wait until the model answers |
+| Server | `/halogen:stop` | Stop the running model |
+| Server | `/halogen:restart (reload)` | Restart the server so it picks up new settings |
+| Models | `/halogen:use [qwen\|inkling] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
+| Server | `/halogen:serve` | Serve only the NPU's small models — the big checkpoint stays on disk |
+| Models | `/halogen:models` | List the models Peonist AI publishes on Hugging Face |
+| Models | `/halogen:installed` | List the models downloaded to this machine |
+| Models | `/halogen:delete [qwen\|inkling] [confirm]` | Delete a downloaded model (asks to confirm first) |
+| Setup | `/halogen:init` | Check this machine and set up Halogen Flash if missing |
+| Help | `/halogen:help` | List all Halogen Flash commands with one line each |
+<!-- commands:end -->
+
+Direct CLI beyond the commands above: `./bin/setup.sh` (onboarding), `./bin/refresh.sh` (update after `git pull`), `./bin/run.sh --lowvram`, `./scripts/check.sh` (all repo checks).
 
 ---
 

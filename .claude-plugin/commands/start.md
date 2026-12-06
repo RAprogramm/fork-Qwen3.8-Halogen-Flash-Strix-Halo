@@ -1,4 +1,5 @@
 ---
+category: Server
 description: Start the server and wait until the model answers
 aliases: run
 order: 20

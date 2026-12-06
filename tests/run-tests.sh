@@ -726,6 +726,47 @@ write_plugin_record "$SANDBOX/newgate"
 check "init says the plugin's copy is current" "copy of these commands is current" \
     env CLAUDE_SETTINGS="$SANDBOX/settings-new.json" HOME="$GATE_HOME" "$ROOT/bin/init.sh"
 
+echo "== the README command table is generated (its own throwaway copies)"
+RG="$SANDBOX/readme"
+mkdir -p "$RG/scripts" "$RG/bin" "$RG/.claude-plugin/commands"
+cp "$ROOT/scripts/readme.sh" "$RG/scripts/"
+cp "$ROOT/bin/help.sh" "$RG/bin/"
+cp -r "$ROOT/lib" "$RG/lib"
+cp "$ROOT/cliff.toml" "$RG/" 2>/dev/null || true
+cp "$ROOT"/.claude-plugin/commands/status.md "$RG/.claude-plugin/commands/"
+cat >"$RG/README.md" <<'MD'
+## Command reference
+
+<!-- commands:start -->
+<!-- commands:end -->
+MD
+"$RG/scripts/readme.sh" >/dev/null 2>&1 \
+    && grep -qF 'Server | `/halogen:status`' "$RG/README.md" \
+    && ok "the table is built from the command files" || bad "the generated table is empty"
+sed -i 's/Show which model runs right now.*/WRONG/' "$RG/.claude-plugin/commands/status.md"
+"$RG/scripts/readme.sh" --check >/dev/null 2>&1 \
+    && bad "a stale table passed the check" || ok "a stale table fails the check"
+"$RG/scripts/readme.sh" >/dev/null 2>&1
+"$RG/scripts/readme.sh" --check >/dev/null 2>&1 \
+    && ok "a rebuilt table passes again" || bad "the rebuild did not settle the check"
+
+echo "== help --markdown (the same source, one row per command)"
+bin/help.sh --markdown 2>/dev/null | grep -qF 'Server | `/halogen:status`' \
+    && ok "the markdown table names every command by category" || bad "the markdown table is empty"
+bin/help.sh --markdown 2>/dev/null | grep -qF 'qwen\|inkling' \
+    && ok "argument hints keep their pipe escaped" || bad "a pipe broke a table row"
+
+echo "== autostart drift (the unit names the script by its path)"
+SD="$SANDBOX/autostart"
+mkdir -p "$SD/.config/systemd/user"
+cat >"$SD/.config/systemd/user/halogen-flash.service" <<EOF
+[Service]
+ExecStart=$SD/vanished/npu.sh serve
+EOF
+out="$(env HOME="$SD" "$ROOT/bin/npu.sh" autostart status 2>&1)"
+printf '%s\n' "$out" | grep -q "is not there anymore" \
+    && ok "a stale unit path is named on status" || bad "a stale unit looked healthy: $out"
+
 echo "== changelog generator (its own throwaway history)"
 command -v git-cliff >/dev/null || { ok "git-cliff not installed here, skipping"; }
 if command -v git-cliff >/dev/null; then

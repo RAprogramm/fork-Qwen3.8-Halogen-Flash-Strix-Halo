@@ -1,4 +1,5 @@
 ---
+category: Server
 description: Restart the server so it picks up new settings
 order: 22
 aliases: reload

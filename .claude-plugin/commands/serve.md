@@ -1,4 +1,5 @@
 ---
+category: Server
 description: Serve only the NPU's small models — the big checkpoint stays on disk
 order: 24
 ---

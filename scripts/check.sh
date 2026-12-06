@@ -82,6 +82,16 @@ if [ "$FULL" -eq 1 ]; then
     else
         echo "ok   CHANGELOG.md matches the history"
     fi
+
+    step "README command table matches the command files"
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "skipped: python3 is not installed here"
+    elif ! "$SCRIPT_DIR/readme.sh" --check; then
+        echo "FAIL the command table is stale — run ./scripts/readme.sh and commit it"
+        fail=1
+    else
+        echo "ok   the command table matches"
+    fi
 fi
 
 echo ""

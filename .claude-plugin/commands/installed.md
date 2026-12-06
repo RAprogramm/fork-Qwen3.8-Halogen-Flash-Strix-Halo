@@ -1,4 +1,5 @@
 ---
+category: Models
 description: List the models downloaded to this machine
 order: 31
 ---

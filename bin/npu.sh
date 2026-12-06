@@ -647,10 +647,21 @@ EOF
             echo "Autostart is off."
             ;;
         status)
-            if systemctl --user is-enabled halogen-flash.service >/dev/null 2>&1; then
-                echo "Autostart: on — the NPU models start at login."
-            else
+            # The unit names the script by its absolute path, so a move or a
+            # rename of the repo leaves it pointing at a file that is gone.
+            # status says so itself: the boot start would silently do nothing.
+            if [ ! -f "$file" ]; then
                 echo "Autostart: off — start them yourself after a boot: ./bin/npu.sh serve"
+            else
+                target="$(sed -n 's/^ExecStart=//p' "$file" | awk '{print $1}')"
+                if [ -n "$target" ] && [ ! -e "$target" ]; then
+                    echo "Autostart: on — but its start points at $target, which is not there anymore."
+                    echo "The boot start does nothing. Rewrite it: ./bin/npu.sh autostart on"
+                elif systemctl --user is-enabled halogen-flash.service >/dev/null 2>&1; then
+                    echo "Autostart: on — the NPU models start at login."
+                else
+                    echo "Autostart: the unit is here but not enabled. Enable it: ./bin/npu.sh autostart on"
+                fi
             fi
             ;;
         *) err "Usage: ./bin/npu.sh autostart on|off|status" ;;

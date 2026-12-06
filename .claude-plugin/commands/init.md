@@ -1,4 +1,5 @@
 ---
+category: Setup
 description: Check this machine and set up Halogen Flash if missing
 order: 40
 ---

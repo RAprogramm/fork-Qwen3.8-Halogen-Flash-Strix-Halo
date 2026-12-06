@@ -55,18 +55,36 @@ jobs:
       # The [skip ci] trailer keeps the follow-up commit from re-triggering
       # this workflow. Pull requests keep the strict gate: their author sees
       # the stale-changelog failure and fixes it before merge.
-      - name: Regenerate changelog if stale
+      #
+      # The same step bumps the plugin's version whenever what the plugin
+      # ships has changed since the last bump (bin, scripts, lib, .claude,
+      # .claude-plugin): "claude plugin update" pins on the version, so a
+      # changed payload without a new version would never reach the users.
+      - name: Regenerate changelog and bump the plugin if its payload changed
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           ./scripts/changelog.sh
-          if git diff --quiet CHANGELOG.md; then
-            echo "CHANGELOG.md is up to date."
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet CHANGELOG.md; then
             git add CHANGELOG.md
             git commit -m "docs: regenerate changelog [skip ci]"
             git push
+          else
+            echo "CHANGELOG.md is up to date."
+          fi
+          last_bump="$(git log -1 --format=%H -- .claude-plugin/plugin.json)"
+          if [ -n "$last_bump" ] \
+             && git diff --name-only "$last_bump" HEAD -- bin scripts lib .claude .claude-plugin \
+             | grep -q .; then
+            new_version="$(python3 -c 'import json; a, b, c = json.load(open(".claude-plugin/plugin.json"))["version"].split("."); print("%s.%s.%d" % (a, b, int(c) + 1))')"
+            python3 -c 'import json,sys; p=".claude-plugin/plugin.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d, open(p,"w"), indent=2); open(p,"a").write("\n")' "$new_version"
+            git add .claude-plugin/plugin.json
+            git commit -m "ci: bump the halogen plugin to $new_version [skip ci]"
+            git push
+            echo "Plugin bumped to $new_version."
+          else
+            echo "The plugin payload did not change; the version stays."
           fi
 
       # One script holds the list of checks: the commit hook runs the same one,

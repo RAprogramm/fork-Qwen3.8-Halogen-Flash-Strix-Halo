@@ -1,4 +1,5 @@
 ---
+category: Server
 description: Show which model runs right now, with port and version
 order: 10
 ---
