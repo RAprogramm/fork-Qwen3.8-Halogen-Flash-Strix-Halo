@@ -5,6 +5,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
+- a pre-push hook that lands a push racing the changelog commit
 - run every check from one script before a commit lands
 - add a serve command to the plugin for the small models alone
 - serve the NPU models alone so the big model starts on demand
@@ -54,6 +55,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- bump the plugin version so update serves the fixed manifest
 - make the plugin author an object the schema accepts
 - stand in the NPU device for the serve port tests
 - hfs-gate double-answer and stale-ROOT block
