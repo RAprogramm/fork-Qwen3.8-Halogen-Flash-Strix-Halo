@@ -2,7 +2,7 @@
 # run.sh — Start a registry model via halogen-flash-server using config.env.
 # Runs in the foreground. Use stop.sh from another terminal to stop it.
 #
-# Usage: ./run.sh [model] [--log] [--lowvram]
+# Usage: ./bin/run.sh [model] [--log] [--lowvram]
 #   model      a model from the registry in lib/common.sh; the first one
 #              (Qwen3.8-Flash-Next) runs when no model is named
 #   --log      also save everything the engine prints to a run-<timestamp>.log
@@ -13,11 +13,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 # This folder's settings first, the machine-level copy after: a plugin update
 # replaces the folder it was installed in, and the settings setup wrote there
 # live on in the machine copy. Every other script reads them the same way.
-CONFIG_FILE="$SCRIPT_DIR/config.env"
+CONFIG_FILE="$SCRIPT_DIR/../config.env"
 if [[ ! -f "$CONFIG_FILE" ]]; then
     CONFIG_FILE="$HFS_CONFIG_FALLBACK"
 fi
@@ -40,7 +40,7 @@ for arg in "$@"; do
             if is_model_key "$arg"; then
                 MODEL_KEY="$arg"
             else
-                echo "Error: unknown argument: $arg (usage: ./run.sh [model] [--log] [--lowvram])" >&2
+                echo "Error: unknown argument: $arg (usage: ./bin/run.sh [model] [--log] [--lowvram])" >&2
                 exit 1
             fi
             ;;
@@ -48,7 +48,7 @@ for arg in "$@"; do
 done
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
-    echo "Error: config.env not found. Run ./setup.sh first." >&2
+    echo "Error: config.env not found. Run ./bin/setup.sh first." >&2
     exit 1
 fi
 
@@ -65,7 +65,7 @@ fi
 # Validate required vars
 for var in BIND_HOST PORT HALOGEN_IMAGE; do
     if [[ -z "${!var:-}" ]]; then
-        echo "Error: $var not set in config.env. Re-run ./setup.sh." >&2
+        echo "Error: $var not set in config.env. Re-run ./bin/setup.sh." >&2
         exit 1
     fi
 done
@@ -92,7 +92,7 @@ if [[ "$BIND_HOST" != "0.0.0.0" && "$BIND_HOST" != "127.0.0.1" ]]; then
     if [[ -n "$HOST_ADDRESSES" ]] && ! tr ' ' '\n' <<<"$HOST_ADDRESSES" | grep -qx "$BIND_HOST"; then
         warn "$BIND_HOST is not an address on this machine, so the port can't be published on it."
         warn "Addresses here: ${HOST_ADDRESSES// /  }"
-        warn "Fix BIND_HOST in config.env, or bring that interface up before ./run.sh."
+        warn "Fix BIND_HOST in config.env, or bring that interface up before ./bin/run.sh."
     fi
 fi
 
@@ -166,7 +166,7 @@ CONTAINER_NAME="$MODEL_CONTAINER_qwen"
 
 # take_port_from_running_server — a start of the main model needs the port,
 # and the server holding it answers in one of two shapes: with a checkpoint
-# (the status is the answer, ./stop.sh is the way) or with the NPU's small
+# (the status is the answer, ./bin/stop.sh is the way) or with the NPU's small
 # models alone (the empty slot gets filled, so that server steps aside and
 # gives up the port — it was started with --rm, so stopping frees the name).
 take_port_from_running_server() {
@@ -190,7 +190,7 @@ fi
 
 if [[ ! -d "$MODELS_DIR" ]]; then
     echo "Error: weights directory not found: $MODELS_DIR" >&2
-    echo "Re-run ./setup.sh to create it." >&2
+    echo "Re-run ./bin/setup.sh to create it." >&2
     exit 1
 fi
 
@@ -240,7 +240,7 @@ if (( WEIGHTS_RC != 0 )); then
         # must stay a deliberate choice. The engine's own HALOGEN_DOWNLOAD
         # still fetches a missing checkpoint on start.
         warn "Not a terminal: skipping the download offer. A missing checkpoint"
-        warn "is fetched by the engine on start; a corrupt one needs ./setup.sh."
+        warn "is fetched by the engine on start; a corrupt one needs ./bin/setup.sh."
     elif ask_yes_no "  Download / repair the missing weights now (~${DOWNLOAD_GIB} GiB)?" y; then
         if have podman && ! podman image exists "$HALOGEN_IMAGE" 2>/dev/null; then
             info "Pulling the image first (its own 'hf' does the download)..."
@@ -254,7 +254,7 @@ if (( WEIGHTS_RC != 0 )); then
             else
                 DOWNLOAD_GIB="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CK_BASE")"
                 warn "The download finished but the check still reports a problem."
-                warn "The engine may fail; re-run ./run.sh to resume, or ./refresh.sh."
+                warn "The engine may fail; re-run ./bin/run.sh to resume, or ./bin/refresh.sh."
             fi
         else
             warn "The download did not finish — continuing; the engine may fail."
@@ -268,7 +268,7 @@ fi
 
 # One server answers in two shapes. With a checkpoint loaded, a bare start is
 # a question rather than a restart: the status is the useful answer, and
-# ./stop.sh is what takes it down. With only the NPU's models in it, this start
+# ./bin/stop.sh is what takes it down. With only the NPU's models in it, this start
 # is the answer — the empty slot gets filled, so that server steps aside and
 # gives up the port. It was started with --rm, so stopping it frees the name.
 take_port_from_running_server
@@ -277,7 +277,7 @@ take_port_from_running_server
 # already taken, stopped or running.
 if podman_container_exists "$CONTAINER_NAME"; then
     echo "Error: a container named '$CONTAINER_NAME' already exists (it may be stopped)." >&2
-    echo "Run ./stop.sh first, then ./run.sh again." >&2
+    echo "Run ./bin/stop.sh first, then ./bin/run.sh again." >&2
     exit 1
 fi
 
@@ -361,7 +361,7 @@ if [[ -n "$NPU_MODELS" ]]; then
         fi
     else
         warn "config.env names NPU models, but ${HALOGEN_NPU_DEVICE:-/dev/accel/accel0} is not there: starting without them."
-        warn "The NPU driver needs the IOMMU on. ./npu.sh host-check names the fix."
+        warn "The NPU driver needs the IOMMU on. ./bin/npu.sh host-check names the fix."
     fi
 fi
 
@@ -418,11 +418,11 @@ if [[ -n "${HALOGEN_API_KEY:-}" ]]; then
 elif [[ "$BIND_HOST" != "127.0.0.1" ]]; then
     echo ""
     echo "  NOTE: UNAUTHENTICATED. Anyone who can reach $DISPLAY_HOST can use this server."
-    echo "  ./refresh.sh offers to add an API key."
+    echo "  ./bin/refresh.sh offers to add an API key."
 fi
 echo ""
 echo "  Stop:      Ctrl + C"
-echo "             OR run ./stop.sh from another terminal"
+echo "             OR run ./bin/stop.sh from another terminal"
 echo ""
 if (( WEIGHTS_RC != 0 )); then
 echo "  The weights are not complete: this start downloads them (~${DOWNLOAD_GIB} GiB,"

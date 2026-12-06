@@ -46,7 +46,7 @@ HFS_SEARCH_SECRET="$HOME/.config/halogen-flash/.search-secret"
 
 # server_setting <KEY> [default] — one value from config.env, read as data
 # (never executed). The environment wins over the config file:
-#   PORT=9999 ./run.sh
+#   PORT=9999 ./bin/run.sh
 # overrides what setup.sh wrote for this start. config.env is otherwise the
 # only source: run.sh refuses to start without it, so a running server always
 # has its port and key there. With no config.env and no default, the answer is
@@ -167,7 +167,7 @@ search_up_beside() {
         tries=$(( tries - 1 ))
     done
     podman_container_running "$container" || return 0
-    "$HFS_ROOT/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
+    "$HFS_ROOT/bin/search.sh" start || echo "Web search did not start; run ./bin/search.sh status to see why."
 }
 
 # detached_alive <pid> — a start this script left behind still runs. A process
@@ -309,11 +309,11 @@ _load_kv_file() {
             return 1
         fi
         if ! config_key_allowed "$key"; then
-            echo "Error: unknown setting on line $lineno: $key. Remove it, or run ./setup.sh." >&2
+            echo "Error: unknown setting on line $lineno: $key. Remove it, or run ./bin/setup.sh." >&2
             return 1
         fi
         # A key already set in the environment wins over the config file:
-        #   HALOGEN_REASONING_EFFORT=low ./run.sh
+        #   HALOGEN_REASONING_EFFORT=low ./bin/run.sh
         # overrides the value written by setup.sh for that start. (${var+x}
         # expands to "x" when set, even to the empty string.)
         if [[ -n "${!key+x}" ]]; then

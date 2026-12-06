@@ -12,7 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 require_podman
 
@@ -41,8 +41,8 @@ for key in "${MODEL_KEYS[@]}"; do
         echo "Stopping $(model_stop_name "$container" "$label")..."
         stop_model "$container"
     elif podman_container_exists "$container"; then
-        # A stopped leftover blocks ./run.sh (the name must be free);
-        # ./run.sh itself points here, so clear it.
+        # A stopped leftover blocks ./bin/run.sh (the name must be free);
+        # ./bin/run.sh itself points here, so clear it.
         found=1
         echo "Removing stopped $label..."
         podman rm "$container"

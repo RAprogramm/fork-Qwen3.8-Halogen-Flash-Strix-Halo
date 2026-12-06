@@ -7,7 +7,7 @@
 # heavy ones (speech, images, document parsing) are best named only in the
 # profile that needs them, not all at once.
 #
-# Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]
+# Usage: ./bin/npu.sh [status|list|check|fetch|probe|host-check|host-install|autostart]
 #   status        what the host offers, what config.env names, what is on disk
 #   list          every model the running image can serve, with its size
 #   check [ids]   verify the files on disk against the image's own manifest
@@ -16,7 +16,7 @@
 #   host-check    the two gates the host must clear: the IOMMU and the fabric clock
 #   host-install  as root: clear both gates (kernel command line, clock unit)
 #   serve         run the small models alone: the server answers with no big
-#                 checkpoint loaded, and ./run.sh takes the port back later
+#                 checkpoint loaded, and ./bin/run.sh takes the port back later
 #   autostart     on | off | status — start the small models at login
 #
 # With no ids, check and fetch take the list config.env names. Sizes and
@@ -26,7 +26,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 hfs_init_colors
 require_podman
@@ -42,7 +42,7 @@ UPSTREAM_RAW="https://raw.githubusercontent.com/peonist-ai/halogen-flash-server/
 manifest() {
     local image cache_image
     image="$(server_setting HALOGEN_IMAGE)"
-    [ -n "$image" ] || err "No image in config.env. Run ./setup.sh first."
+    [ -n "$image" ] || err "No image in config.env. Run ./bin/setup.sh first."
     cache_image="$(podman image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)"
     if [ -z "$cache_image" ]; then
         err "The image $image is not on this machine. Pull it first: podman pull $image"
@@ -181,7 +181,7 @@ for mid in sel:
 
 if mode == "check":
     if bad:
-        print(f"\nNot on disk as the image demands: {', '.join(bad)}. Run: ./npu.sh fetch")
+        print(f"\nNot on disk as the image demands: {', '.join(bad)}. Run: ./bin/npu.sh fetch")
         raise SystemExit(1)
     print("\nEvery named model is here at the size and checksum the image expects.")
     raise SystemExit
@@ -265,14 +265,14 @@ cmd_probe() {
     local port key sides
     port="$(server_setting PORT)"
     key="$(server_setting HALOGEN_API_KEY)"
-    [ -n "$port" ] || err "No config.env here. Run ./setup.sh first."
+    [ -n "$port" ] || err "No config.env here. Run ./bin/setup.sh first."
     server_answers "$port" "$key" \
-        || err "The server answers nothing on port $port. Start it first: ./run.sh"
+        || err "The server answers nothing on port $port. Start it first: ./bin/run.sh"
     # The same rule every other report uses: what the server holds beside the
     # big model is what runs on the NPU, whatever /health calls the main one.
     sides="$(served_sidecars_line)"
     [ -n "$sides" ] || {
-        echo "The server holds no sidecar model: the NPU is not loaded. ./npu.sh host-check says why."
+        echo "The server holds no sidecar model: the NPU is not loaded. ./bin/npu.sh host-check says why."
         return 0
     }
     HFS_PORT="$port" HFS_KEY="${key:-}" HFS_TASKS="$(manifest_py tasks "$sides" "" 2>/dev/null || true)" \
@@ -412,7 +412,7 @@ cmd_host_check() {
     else
         echo "config.env names no sidecar model yet."
     fi
-    echo "Both gates clear with: sudo ./npu.sh host-install   (or: pkexec ./npu.sh host-install)"
+    echo "Both gates clear with: sudo ./bin/npu.sh host-install   (or: pkexec ./bin/npu.sh host-install)"
 }
 
 # cmd_host_install — clear both gates. Root only, idempotent, and it backs up
@@ -420,7 +420,7 @@ cmd_host_check() {
 # (/etc/kernel/cmdline), grubby (Fedora/RHEL BLS entries), and GRUB
 # (/etc/default/grub) so the NPU gate is cleared on common distros too.
 cmd_host_install() {
-    [ "$(id -u)" = "0" ] || err "Run it as root: sudo ./npu.sh host-install (or pkexec ./npu.sh host-install)."
+    [ "$(id -u)" = "0" ] || err "Run it as root: sudo ./bin/npu.sh host-install (or pkexec ./bin/npu.sh host-install)."
     stamp() { date '+%H:%M:%S'; }
 
     echo "[$(stamp)] Kernel command line"
@@ -497,19 +497,19 @@ cmd_host_install() {
     rm -rf "$d"
 
     echo ""
-    echo "[$(stamp)] Done. Reboot, then run ./npu.sh host-check and ./npu.sh probe."
+    echo "[$(stamp)] Done. Reboot, then run ./bin/npu.sh host-check and ./bin/npu.sh probe."
 }
 
 # cmd_serve — the server with the NPU's models and no big checkpoint loaded.
 # One server, one port, one name: the checkpoint is a slot in it, and this
 # start leaves that slot empty, so the machine is useful the moment it boots
-# and the coder model moves in later with ./run.sh.
+# and the coder model moves in later with ./bin/run.sh.
 cmd_serve() {
     local ids device port key image dir name pinned free log_file floor
     ids="$(npu_models)"
     [ -n "$ids" ] || err "config.env names no NPU models. Name them in HALOGEN_NPU_MODELS first."
     device="$(npu_device)"
-    [ -n "$device" ] || err "no NPU device to serve on. ./npu.sh host-check names the fix."
+    [ -n "$device" ] || err "no NPU device to serve on. ./bin/npu.sh host-check names the fix."
     # The NPU-only server shares one port with every registry model, so any
     # running model — not just the main one — must be noticed first.
     declare -n hfs_slot="MODEL_CONTAINER_${MODEL_KEYS[0]}"
@@ -517,17 +517,17 @@ cmd_serve() {
     unset -n hfs_slot
     if podman_container_running "$name"; then
         if server_without_checkpoint "$name"; then
-            echo "The NPU models are served already. ./status.sh shows them."
+            echo "The NPU models are served already. ./bin/status.sh shows them."
             return 0
         fi
-        err "A full model runs and holds port $(server_setting PORT). Run ./stop.sh first."
+        err "A full model runs and holds port $(server_setting PORT). Run ./bin/stop.sh first."
     fi
     local key_running
     for key_running in "${MODEL_KEYS[@]}"; do
         declare -n r_container="MODEL_CONTAINER_$key_running"
         declare -n r_label="MODEL_LABEL_$key_running"
         if podman_container_running "$r_container"; then
-            err "The $r_label model ($r_container) already holds port $(server_setting PORT). Run ./stop.sh first."
+            err "The $r_label model ($r_container) already holds port $(server_setting PORT). Run ./bin/stop.sh first."
         fi
         unset -n r_container r_label
     done
@@ -584,7 +584,7 @@ cmd_serve() {
     # The engine asks for the search address once while it loads: start the
     # search service beside the container now, not after it has answered.
     if search_configured; then
-        "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./search.sh status to see why."
+        "$SCRIPT_DIR/search.sh" start || echo "Web search did not start; run ./bin/search.sh status to see why."
     fi
 
     local deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
@@ -633,11 +633,11 @@ EOF
             # A full model already on the port would make this start fail, and
             # the login start is what it is for — so it waits for the next boot.
             if running_model_key >/dev/null; then
-                echo "The NPU models start at login now. Undo: ./npu.sh autostart off"
+                echo "The NPU models start at login now. Undo: ./bin/npu.sh autostart off"
                 echo "A full model runs now, so nothing changed until the next boot."
             else
                 systemctl --user start halogen-flash.service
-                echo "The NPU models are served now and at every login. Undo: ./npu.sh autostart off"
+                echo "The NPU models are served now and at every login. Undo: ./bin/npu.sh autostart off"
             fi
             ;;
         off)
@@ -650,10 +650,10 @@ EOF
             if systemctl --user is-enabled halogen-flash.service >/dev/null 2>&1; then
                 echo "Autostart: on — the NPU models start at login."
             else
-                echo "Autostart: off — start them yourself after a boot: ./npu.sh serve"
+                echo "Autostart: off — start them yourself after a boot: ./bin/npu.sh serve"
             fi
             ;;
-        *) err "Usage: ./npu.sh autostart on|off|status" ;;
+        *) err "Usage: ./bin/npu.sh autostart on|off|status" ;;
     esac
 }
 
@@ -671,7 +671,7 @@ cmd_status() {
     loaded="$(served_sidecars_line)"
     printf '  %-16s%s\n' Loaded "${loaded:-${C_YELLOW}the server answers no sidecar model${C_OFF}}"
     echo ""
-    echo "Run ./npu.sh host-check for the gates, ./npu.sh probe for live timings."
+    echo "Run ./bin/npu.sh host-check for the gates, ./bin/npu.sh probe for live timings."
 }
 
 case "${1:-status}" in
@@ -684,5 +684,5 @@ case "${1:-status}" in
     host-install) cmd_host_install ;;
     serve)       cmd_serve ;;
     autostart)   cmd_autostart "${2:-status}" ;;
-    *)           err "Usage: ./npu.sh [status|list|check|fetch|probe|host-check|host-install|serve|autostart]" ;;
+    *)           err "Usage: ./bin/npu.sh [status|list|check|fetch|probe|host-check|host-install|serve|autostart]" ;;
 esac

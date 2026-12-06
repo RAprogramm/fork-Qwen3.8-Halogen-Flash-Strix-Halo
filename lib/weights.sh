@@ -30,11 +30,11 @@ HF_RESOLVE_URL="https://huggingface.co/$HF_REPO_ID/resolve/main"
 # v2 is the current quant: one checkpoint file with no sidecar, plus its
 # lookup table beside it (~110 GiB together).
 HF_CHECKPOINT_FILE="qwen38-flash-next-v2.hgn"
-# ht43 is the smaller quant (~102 GiB together) that ./setup.sh --lowvram
+# ht43 is the smaller quant (~102 GiB together) that ./bin/setup.sh --lowvram
 # selects. It reads the same lookup table as v2 and holds about 8 GiB less
 # in memory. Added in engine 0.16.
 
-# ht43 is the smaller quant (~102 GiB together) that ./setup.sh --lowvram
+# ht43 is the smaller quant (~102 GiB together) that ./bin/setup.sh --lowvram
 # selects. It reads the same lookup table as v2 and holds about 8 GiB less
 # in memory. Added in engine 0.16.
 HF_HT43_CHECKPOINT_FILE="qwen38-flash-next-ht43.hgn"

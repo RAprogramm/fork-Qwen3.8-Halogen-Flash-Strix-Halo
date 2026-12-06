@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # use.sh — Make one installed model the one that runs, and wait until it answers.
 #
-# Usage: ./use.sh <model> [--force]
+# Usage: ./bin/use.sh <model> [--force]
 #   no argument  show which model is running now, without switching
 #   --force      restart the model even when it already runs
 # The model starts detached: no terminal stays open, and the script exits
@@ -12,7 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 READY_TIMEOUT="${READY_TIMEOUT:-600}"
 
 if ! have podman || ! have curl; then
@@ -27,7 +27,7 @@ for arg in "$@"; do
         --force) FORCE=1 ;;
         *)
             if [ -n "$TARGET" ]; then
-                echo "Usage: ./use.sh <model> [--force]" >&2
+                echo "Usage: ./bin/use.sh <model> [--force]" >&2
                 exit 1
             fi
             TARGET="$arg"
@@ -37,7 +37,7 @@ done
 
 if [ -z "$TARGET" ]; then
     if [ "$FORCE" -eq 1 ]; then
-        echo "Usage: ./use.sh <model> [--force] — --force needs a model to restart" >&2
+        echo "Usage: ./bin/use.sh <model> [--force] — --force needs a model to restart" >&2
         exit 1
     fi
     exec "$SCRIPT_DIR/status.sh"
@@ -47,7 +47,7 @@ if ! is_model_key "$TARGET"; then
     for key in "${MODEL_KEYS[@]}"; do
         [ -d "$(model_dir "$key")" ] && list="${list:+$list, }$key"
     done
-    echo "Unknown model: ${TARGET}. Installed: ${list:-none}. Run ./installed.sh for details." >&2
+    echo "Unknown model: ${TARGET}. Installed: ${list:-none}. Run ./bin/installed.sh for details." >&2
     exit 1
 fi
 
@@ -55,7 +55,7 @@ declare -n label="MODEL_LABEL_$TARGET"
 declare -n container="MODEL_CONTAINER_$TARGET"
 dir="$(model_dir "$TARGET")"
 if [ ! -d "$dir" ]; then
-    echo "$label is not installed ($dir). Run ./setup.sh to download it." >&2
+    echo "$label is not installed ($dir). Run ./bin/setup.sh to download it." >&2
     exit 1
 fi
 
@@ -71,7 +71,7 @@ fi
 # Without a port there is nothing to wait for, and stopping a working server to
 # find that out is worse than saying it here. config.env is the only source.
 if [ -z "$(server_setting PORT)" ]; then
-    echo "Error: no port in config.env, so nothing can be waited for. Run ./setup.sh first." >&2
+    echo "Error: no port in config.env, so nothing can be waited for. Run ./bin/setup.sh first." >&2
     exit 1
 fi
 

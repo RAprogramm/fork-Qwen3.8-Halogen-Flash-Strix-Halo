@@ -6,7 +6,7 @@
 # own search service and nowhere else. The service runs beside the server and
 # shares its network, so nothing new is published to the machine.
 #
-# Usage: ./search.sh [status|install|start|stop|test]
+# Usage: ./bin/search.sh [status|install|start|stop|test]
 #   status (default)  report the search service and the server's state
 #   install           set the search service up and point Halogen Flash at it
 #   start             start the search service again after a server restart
@@ -16,7 +16,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 SEARCH_IMAGE="docker.io/searxng/searxng:latest"
 
@@ -53,20 +53,30 @@ search_supported() {
 # machine folder, once. The old spot sat inside the script folder, which a
 # plugin update replaces; the machine folder outlives every update.
 migrate_settings() {
-    local old_dir="$SCRIPT_DIR/search" old_secret="$SCRIPT_DIR/.search-secret"
-    [ "$old_dir" = "$HFS_SEARCH_DIR" ] && return 0
-    if [ -e "$old_dir" ] && [ ! -e "$HFS_SEARCH_DIR" ]; then
-        # A running service still mounts the old folder; podman refuses to
-        # move a live mount point. The service is rebuilt on every start
-        # anyway, so taking it down here costs nothing.
-        podman rm -f "$HFS_SEARCH_CONTAINER" >/dev/null 2>&1 || true
-        mkdir -p "$(dirname "$HFS_SEARCH_DIR")"
-        mv "$old_dir" "$HFS_SEARCH_DIR"
-    fi
-    if [ -f "$old_secret" ] && [ ! -f "$HFS_SEARCH_SECRET" ]; then
-        mkdir -p "$(dirname "$HFS_SEARCH_SECRET")"
-        mv "$old_secret" "$HFS_SEARCH_SECRET"
-    fi
+    local rc=0 old_dir old_secret
+    # The old spot sat beside the scripts; the scripts now live in bin/, so
+    # both spellings of "beside the scripts" are carried over, oldest first.
+    for old_dir in "$SCRIPT_DIR/../search" "$SCRIPT_DIR/search"; do
+        [ -e "$old_dir" ] || continue
+        [ "$(cd "$old_dir" && pwd)" = "$(cd "$HFS_SEARCH_DIR" 2>/dev/null && pwd)" ] && continue
+        if [ ! -e "$HFS_SEARCH_DIR" ]; then
+            # A running service still mounts the old folder; podman refuses to
+            # move a live mount point. The service is rebuilt on every start
+            # anyway, so taking it down here costs nothing.
+            podman rm -f "$HFS_SEARCH_CONTAINER" >/dev/null 2>&1 || true
+            mkdir -p "$(dirname "$HFS_SEARCH_DIR")"
+            mv "$old_dir" "$HFS_SEARCH_DIR"
+        fi
+    done
+    for old_secret in "$SCRIPT_DIR/../.search-secret" "$SCRIPT_DIR/.search-secret"; do
+        [ -f "$old_secret" ] || continue
+        [ "$(cd "$(dirname "$old_secret")" && pwd)/.search-secret" = "$HFS_SEARCH_SECRET" ] && continue
+        if [ ! -f "$HFS_SEARCH_SECRET" ]; then
+            mkdir -p "$(dirname "$HFS_SEARCH_SECRET")"
+            mv "$old_secret" "$HFS_SEARCH_SECRET"
+        fi
+    done
+    return $rc
 }
 
 # write_settings — the service's own settings, written once. The secret is
@@ -79,7 +89,7 @@ write_settings() {
     local secret
     migrate_settings
     [ -f "$HFS_SEARCH_DIR/settings.yml" ] && return 0
-    [ -n "$(search_port)" ] || err "No port in config.env. Run ./setup.sh first."
+    [ -n "$(search_port)" ] || err "No port in config.env. Run ./bin/setup.sh first."
     if [ -d "$HFS_SEARCH_DIR" ] && [ ! -w "$HFS_SEARCH_DIR" ]; then
         podman rm -f "$HFS_SEARCH_CONTAINER" >/dev/null 2>&1 || true
         podman unshare rm -rf "$HFS_SEARCH_DIR"
@@ -112,7 +122,7 @@ EOF
 start_service() {
     local name
     if ! name="$(model_container)"; then
-        echo "Halogen Flash is not running. Run ./run.sh, then ./search.sh start." >&2
+        echo "Halogen Flash is not running. Run ./bin/run.sh, then ./bin/search.sh start." >&2
         return 1
     fi
     # Up is already done. A second call leaves the running service alone rather
@@ -139,33 +149,33 @@ cmd_status() {
     local ver
     ver="$(server_version)"
     search_supported || {
-        echo "Halogen Flash v$ver doesn't know about search yet. Update: ./refresh.sh --image latest"
+        echo "Halogen Flash v$ver doesn't know about search yet. Update: ./bin/refresh.sh --image latest"
         return 0
     }
     if podman_container_running "$HFS_SEARCH_CONTAINER"; then
         echo "Search service: running."
     elif podman_container_exists "$HFS_SEARCH_CONTAINER"; then
-        echo "Search service: stopped. Start it: ./search.sh start"
+        echo "Search service: stopped. Start it: ./bin/search.sh start"
     else
-        echo "Search service: not set up. Set it up: ./search.sh install"
+        echo "Search service: not set up. Set it up: ./bin/search.sh install"
     fi
     if search_configured; then
         echo "Halogen Flash is pointed at it: yes"
     else
-        echo "Halogen Flash is pointed at it: no. Run ./search.sh install"
+        echo "Halogen Flash is pointed at it: no. Run ./bin/search.sh install"
     fi
     if [ -z "$ver" ]; then
         echo "Halogen Flash: not running."
     else
-        echo "Halogen Flash: v$ver. Check it answers searches: ./search.sh test"
+        echo "Halogen Flash: v$ver. Check it answers searches: ./bin/search.sh test"
     fi
 }
 
 cmd_install() {
-    [ -f "$SCRIPT_DIR/config.env" ] || err "No config.env here. Run ./setup.sh first."
+    [ -f "$SCRIPT_DIR/../config.env" ] || err "No config.env here. Run ./bin/setup.sh first."
     local ver
     ver="$(server_version)"
-    search_supported || err "Halogen Flash v$ver doesn't know about search yet. Update: ./refresh.sh --image latest, then run ./search.sh install."
+    search_supported || err "Halogen Flash v$ver doesn't know about search yet. Update: ./bin/refresh.sh --image latest, then run ./bin/search.sh install."
     write_settings
     local cur new pair
     cur="$(server_setting HALOGEN_EXTRA_ENV)"
@@ -178,14 +188,14 @@ cmd_install() {
     if [ "$cur" = "$new" ]; then
         echo "Already pointed at the search service. Nothing changed."
     else
-        rewrite_config_key HALOGEN_EXTRA_ENV "$new" "$SCRIPT_DIR/config.env" >/dev/null
+        rewrite_config_key HALOGEN_EXTRA_ENV "$new" "$SCRIPT_DIR/../config.env" >/dev/null
         echo "config.env: searches now go through the local service."
     fi
     if model_container >/dev/null; then
         start_service
-        echo "Restart Halogen Flash to apply: ./stop.sh, then ./run.sh."
+        echo "Restart Halogen Flash to apply: ./bin/stop.sh, then ./bin/run.sh."
     else
-        echo "Start the server: ./run.sh, then ./search.sh start."
+        echo "Start the server: ./bin/run.sh, then ./bin/search.sh start."
     fi
 }
 
@@ -193,14 +203,14 @@ cmd_test() {
     local key port model ver
     key="$(server_setting HALOGEN_API_KEY)"
     port="$(server_setting PORT)"
-    [ -n "$port" ] || err "No config.env here. Run ./setup.sh first."
+    [ -n "$port" ] || err "No config.env here. Run ./bin/setup.sh first."
     ver="$(server_version)"
-    [ -n "$ver" ] || err "Halogen Flash is not running. Run ./run.sh."
-    search_supported || err "Halogen Flash v$ver doesn't know about search yet. Update: ./refresh.sh --image latest, then restart."
-    search_configured || err "Halogen Flash is not pointed at the service yet. Run ./search.sh install, then restart the server."
-    podman_container_running "$HFS_SEARCH_CONTAINER" || err "The search service is stopped. Run ./search.sh start."
+    [ -n "$ver" ] || err "Halogen Flash is not running. Run ./bin/run.sh."
+    search_supported || err "Halogen Flash v$ver doesn't know about search yet. Update: ./bin/refresh.sh --image latest, then restart."
+    search_configured || err "Halogen Flash is not pointed at the service yet. Run ./bin/search.sh install, then restart the server."
+    podman_container_running "$HFS_SEARCH_CONTAINER" || err "The search service is stopped. Run ./bin/search.sh start."
     model="$(server_first_model "$port" "$key")"
-    [ -n "$model" ] || err "The server did not answer. Check ./status.sh"
+    [ -n "$model" ] || err "The server did not answer. Check ./bin/status.sh"
     curl -s -m 120 "http://127.0.0.1:${port}/v1/messages" \
         -H "Authorization: Bearer ${key:-none}" \
         -H "anthropic-version: 2023-06-01" \
@@ -217,7 +227,7 @@ for b in d.get("content", []):
         c = b.get("content")
         if isinstance(c, dict):
             if c.get("error_code") == "unavailable":
-                print("The server looked for the search service when it started and did not find it. Start the service while the model is still loading (./search.sh start), then restart the server: ./stop.sh, ./run.sh.")
+                print("The server looked for the search service when it started and did not find it. Start the service while the model is still loading (./bin/search.sh start), then restart the server: ./bin/stop.sh, ./bin/run.sh.")
             else:
                 print("Search failed:", c.get("error_code", "?"))
             sys.exit(1)
@@ -239,5 +249,5 @@ case "${1:-status}" in
         fi
         ;;
     test)    cmd_test ;;
-    *)       err "Usage: ./search.sh [status|install|start|stop|test]" ;;
+    *)       err "Usage: ./bin/search.sh [status|install|start|stop|test]" ;;
 esac

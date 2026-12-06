@@ -21,7 +21,7 @@ MODEL_CTX_inkling="524288"
 
 model_dir() { # <key> — the folder the model's files live in
     # The main model's folder follows the settings: the environment wins over
-    # the config file (MODELS_DIR=/somewhere ./run.sh), the config wins over
+    # the config file (MODELS_DIR=/somewhere ./bin/run.sh), the config wins over
     # the default — the same precedence server_setting reads with.
     case "$1" in
         qwen)    server_setting MODELS_DIR "$HOME/models/halogen-models" ;;
@@ -42,7 +42,7 @@ HFS_GRACE=60
 
 # server_setting <KEY> [default] — one value from config.env, read as data
 # (never executed). The environment wins over the config file:
-#   PORT=9999 ./run.sh
+#   PORT=9999 ./bin/run.sh
 # overrides what setup.sh wrote for this start. config.env is otherwise the
 # only source: run.sh refuses to start without it, so a running server always
 # has its port and key there. With no config.env and no default, the answer is

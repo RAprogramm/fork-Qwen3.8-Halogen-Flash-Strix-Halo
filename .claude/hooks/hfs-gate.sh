@@ -11,7 +11,7 @@
 set -uo pipefail
 
 # When installed as a plugin, the scripts run from the plugin's own copy;
-# HALOGEN_REPO_DIR (written by ./claude-config.sh) points at the real repo.
+# HALOGEN_REPO_DIR (written by ./scripts/claude-config.sh) points at the real repo.
 ROOT="${HALOGEN_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 input=$(cat)
@@ -76,13 +76,13 @@ case "$cmd" in
         if [ ! -f "$ROOT/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
             out="Halogen Flash is not set up on this machine yet. Run /halogen init to check what is missing."
         else
-            out=$("$ROOT/status.sh" 2>&1)
+            out=$("$ROOT/bin/status.sh" 2>&1)
         fi ;;
-    start|run)  out=$("$ROOT/use.sh" "$first_model" 2>&1) ;;
+    start|run)  out=$("$ROOT/bin/use.sh" "$first_model" 2>&1) ;;
     use|use[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/use.sh" "$@" 2>&1) ;;
-    stop)       out=$("$ROOT/stop.sh" 2>&1) ;;
-    serve)      out=$("$ROOT/npu.sh" serve 2>&1) ;;
+                set -- $cmd; shift; out=$("$ROOT/bin/use.sh" "$@" 2>&1) ;;
+    stop)       out=$("$ROOT/bin/stop.sh" 2>&1) ;;
+    serve)      out=$("$ROOT/bin/npu.sh" serve 2>&1) ;;
     restart|reload)
         cur="$(running_model_key)" || cur="$first_model"
         declare -n cur_label="MODEL_LABEL_$cur"
@@ -92,18 +92,18 @@ case "$cmd" in
         # this copy sits in, and the record of a restart that failed has to
         # outlive the folder it failed in.
         restart_log="${HFS_RESTART_LOG:-$(new_start_log restart)}"
-        setsid nohup "$ROOT/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
+        setsid nohup "$ROOT/bin/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
         out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back.
 Everything the restart prints: $restart_log"
         unset -n cur_label
         ;;
-    models)     out=$("$ROOT/models.sh" 2>&1) ;;
-    installed)  out=$("$ROOT/installed.sh" 2>&1) ;;
-    init)       out=$("$ROOT/init.sh" 2>&1) ;;
+    models)     out=$("$ROOT/bin/models.sh" 2>&1) ;;
+    installed)  out=$("$ROOT/bin/installed.sh" 2>&1) ;;
+    init)       out=$("$ROOT/bin/init.sh" 2>&1) ;;
     delete|delete[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/delete.sh" "$@" 2>&1) ;;
-    help)       out=$("$ROOT/help.sh" 2>&1) ;;
+                set -- $cmd; shift; out=$("$ROOT/bin/delete.sh" "$@" 2>&1) ;;
+    help)       out=$("$ROOT/bin/help.sh" 2>&1) ;;
     *) out="Unknown command: $cmd
-$("$ROOT/help.sh" 2>&1)" ;;
+$("$ROOT/bin/help.sh" 2>&1)" ;;
 esac
 printf '%s' "$out" | python3 -c 'import json,sys; msg=sys.stdin.read().strip() or "(no output)"; print(json.dumps({"decision":"block","reason":msg,"suppressOriginalPrompt":True}))'

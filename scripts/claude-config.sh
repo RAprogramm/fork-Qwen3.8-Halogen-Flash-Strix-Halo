@@ -7,21 +7,21 @@
 # hooks, plugins, and themes. A second run changes nothing. Before a real
 # change the previous file is kept as a backup.
 #
-# Usage: ./claude-config.sh
+# Usage: ./scripts/claude-config.sh
 # The settings file defaults to ~/.claude/settings.json; set CLAUDE_SETTINGS
 # to write somewhere else (tests do this).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 SETTINGS="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
 
 PORT="$(server_setting PORT)"
 API_KEY="$(server_setting HALOGEN_API_KEY)"
 if [ -z "$PORT" ] || [ -z "$API_KEY" ]; then
-    echo "Halogen Flash is not configured on this machine yet. Run ./setup.sh first."
+    echo "Halogen Flash is not configured on this machine yet. Run ./bin/setup.sh first."
     exit 1
 fi
 
@@ -30,7 +30,7 @@ if [ -z "$MODEL" ]; then
     MODEL="$(server_first_model "$PORT" "$API_KEY")"
 fi
 if [ -z "$MODEL" ]; then
-    echo "Can't tell which model the server answers with. Start it (./run.sh) and run ./claude-config.sh again."
+    echo "Can't tell which model the server answers with. Start it (./bin/run.sh) and run ./scripts/claude-config.sh again."
     exit 1
 fi
 
@@ -40,8 +40,9 @@ BASE_URL="http://127.0.0.1:${PORT}"
 # would point every later run at that copy and its private config.env.
 # Only the real repo records itself; a cache copy still updates the address,
 # the key, and the model names.
-REPO_RECORD="$SCRIPT_DIR"
-case "$SCRIPT_DIR" in
+# The recorded folder is the repo root, one level above this scripts/ folder.
+REPO_RECORD="$(cd "$SCRIPT_DIR/.." && pwd)"
+case "$REPO_RECORD" in
     "$HOME/.claude/plugins/cache/"*) REPO_RECORD="" ;;
 esac
 

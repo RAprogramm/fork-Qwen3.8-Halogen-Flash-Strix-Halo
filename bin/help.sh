@@ -10,9 +10,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
-COMMANDS_DIR="${1:-$SCRIPT_DIR/.claude-plugin/commands}"
+COMMANDS_DIR="${1:-$SCRIPT_DIR/../.claude-plugin/commands}"
 HFS_MODEL_KEYS="${MODEL_KEYS[*]}"
 HFS_EXAMPLE_MODEL="${MODEL_KEYS[1]:-${MODEL_KEYS[0]}}"
 export HFS_MODEL_KEYS HFS_EXAMPLE_MODEL

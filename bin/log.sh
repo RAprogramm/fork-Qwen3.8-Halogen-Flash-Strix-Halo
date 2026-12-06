@@ -2,7 +2,7 @@
 # log.sh — Show what the running model prints, live. Ctrl+C stops watching;
 # the model keeps running.
 #
-# Usage: ./log.sh [--all]
+# Usage: ./bin/log.sh [--all]
 #   --all  start from the first line of the current run
 # Without --all the last 50 lines come first, so a long start does not
 # scroll past the moment the model answered. The stream is the container's
@@ -11,14 +11,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 TAIL_ARGS=(--tail 50)
 for arg in "$@"; do
     case "$arg" in
         --all) TAIL_ARGS=() ;;
         *)
-            echo "Error: unknown argument: $arg (usage: ./log.sh [--all])" >&2
+            echo "Error: unknown argument: $arg (usage: ./bin/log.sh [--all])" >&2
             exit 1
             ;;
     esac
@@ -27,7 +27,7 @@ done
 require_podman
 
 if ! key="$(running_model_key)"; then
-    echo "No model is running, so there is nothing to watch. Start one with ./run.sh or ./use.sh <model>." >&2
+    echo "No model is running, so there is nothing to watch. Start one with ./bin/run.sh or ./bin/use.sh <model>." >&2
     exit 1
 fi
 

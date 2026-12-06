@@ -7,10 +7,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 AUTHOR="${HF_REPO_ID%%/*}"
 API="https://huggingface.co/api/models?author=$AUTHOR"
 
-data=$(curl -fsS -m 20 "$API") || err "Couldn't reach Hugging Face. Check your internet connection and run ./models.sh again."
+data=$(curl -fsS -m 20 "$API") || err "Couldn't reach Hugging Face. Check your internet connection and run ./bin/models.sh again."
 printf '%s' "$data" | HF_AUTHOR="$AUTHOR" python3 -c 'import json,os,sys; d=json.load(sys.stdin); print("Models by %s on Hugging Face:" % os.environ["HF_AUTHOR"]); [print(" ", m["modelId"]) for m in d]'

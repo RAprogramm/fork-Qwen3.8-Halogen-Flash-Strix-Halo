@@ -58,7 +58,7 @@ jobs:
       - name: Regenerate changelog if stale
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          ./changelog.sh
+          ./scripts/changelog.sh
           if git diff --quiet CHANGELOG.md; then
             echo "CHANGELOG.md is up to date."
           else
@@ -72,4 +72,4 @@ jobs:
       # One script holds the list of checks: the commit hook runs the same one,
       # so CI adds nothing to it and can only fail for a reason the hook shows.
       - name: Run every check
-        run: ./check.sh --full
+        run: ./scripts/check.sh --full

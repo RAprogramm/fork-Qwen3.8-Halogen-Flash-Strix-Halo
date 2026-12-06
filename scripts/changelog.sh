@@ -9,7 +9,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+# git-cliff reads the history and cliff.toml at the repo root.
+cd "$SCRIPT_DIR/.."
 
 git-cliff --exclude-path CHANGELOG.md -o CHANGELOG.md
 echo "CHANGELOG.md rebuilt: $(grep -c '^- ' CHANGELOG.md) entries."

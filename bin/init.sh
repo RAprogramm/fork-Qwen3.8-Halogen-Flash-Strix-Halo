@@ -9,7 +9,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 PORT="$(server_setting PORT)"
 
@@ -25,10 +25,10 @@ for tool in podman curl python3; do
     fi
 done
 
-if [ -f "$SCRIPT_DIR/config.env" ]; then
+if [ -f "$SCRIPT_DIR/../config.env" ]; then
     echo "OK: config.env is present."
 else
-    echo "No config.env yet. Run ./setup.sh to create it: it asks a few questions and sets the server key."
+    echo "No config.env yet. Run ./bin/setup.sh to create it: it asks a few questions and sets the server key."
     ready=0
 fi
 
@@ -39,7 +39,7 @@ model_missing=0
 if [ -d "$first_dir" ]; then
     echo "OK: $first_label is installed in $first_dir."
 else
-    echo "No model installed yet. $first_label is the best model today; ./setup.sh downloads it (~110 GiB)."
+    echo "No model installed yet. $first_label is the best model today; ./bin/setup.sh downloads it (~110 GiB)."
     model_missing=1
     ready=0
 fi
@@ -57,9 +57,9 @@ if [ "$server_up" -eq 1 ]; then
     # claude-config.sh adds only what is missing, keeps a backup, and says
     # so. With the server down it cannot learn the model name, so the hint
     # waits for a running server.
-    "$SCRIPT_DIR/claude-config.sh" || true
+    "$SCRIPT_DIR/../scripts/claude-config.sh" || true
 elif [ -z "${ANTHROPIC_BASE_URL:-}" ] && [ -n "$PORT" ]; then
-    echo "To run Claude Code on this server: start it, then run ./claude-config.sh once — it writes the address and key into Claude Code's settings."
+    echo "To run Claude Code on this server: start it, then run ./scripts/claude-config.sh once — it writes the address and key into Claude Code's settings."
 fi
 
 # The plugin answers /halogen commands from its own copy of these scripts, and
@@ -76,7 +76,7 @@ fi
 if [ "$ready" -eq 1 ]; then
     echo "Everything is ready. /halogen status shows the server."
 elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
-    # Setup is incomplete and the tools are here: run ./setup.sh detached.
+    # Setup is incomplete and the tools are here: run ./bin/setup.sh detached.
     # It answers its own prompts with their defaults on EOF stdin.
     if setup_running; then
         echo "Setup is already running. Watch: /halogen status"
@@ -87,7 +87,7 @@ elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
         if [ "$model_missing" -eq 1 ]; then
             echo "Starting the download of $first_label (~110 GiB) in the background."
         else
-            echo "Starting ./setup.sh in the background: it writes config.env with default answers."
+            echo "Starting ./bin/setup.sh in the background: it writes config.env with default answers."
         fi
         echo "It keeps running after this answer. Watch: /halogen status"
         echo "Everything it prints: $setup_log"

@@ -26,16 +26,16 @@ git switch strix-halo-96gb
 ### Set up and run
 
 ```bash
-./setup.sh
+./bin/setup.sh
 ```
 
 Setup prints `Machine: 96 GB Strix Halo` and `Model: 96 GB model (ht43)`. It asks you questions, configures your system accordingly, and downloads the weights (~102 GiB; resumes if interrupted). Once configured, just run the server:
 
 ```bash
-./run.sh
+./bin/run.sh
 ```
 
-To stop the server, press Ctrl-C from the same terminal, or run `./stop.sh`.
+To stop the server, press Ctrl-C from the same terminal, or run `./bin/stop.sh`.
 
 ### What setup.sh asks you
 
@@ -52,7 +52,7 @@ From inside the repo, run:
 
 ```bash
 git pull
-./refresh.sh
+./bin/refresh.sh
 ```
 
 Offers to stop the server and guides you through the rest of the process.
@@ -63,14 +63,14 @@ To update to a specific Halogen Flash version (e.g., to try versions newer than 
 
 ```bash
 git pull
-./refresh.sh --image 0.18.17
+./bin/refresh.sh --image 0.18.17
 ```
 
 You can also pull the latest Halogen Flash version offered by upstream:
 
 ```bash
 git pull
-./refresh.sh --image latest
+./bin/refresh.sh --image latest
 ```
 
 ### To return to the main branch
@@ -111,16 +111,16 @@ git switch strix-halo-96gb
 ### セットアップと実行
 
 ```bash
-./setup.sh
+./bin/setup.sh
 ```
 
 セットアップは `Machine: 96 GB Strix Halo` と `Model: 96 GB model (ht43)` を表示します。いくつかの質問をし、システムを設定し、モデル（約 102 GiB。中断しても再開できます）をダウンロードします。設定が完了したら、サーバーを起動します。
 
 ```bash
-./run.sh
+./bin/run.sh
 ```
 
-サーバーを停止するには、同じターミナルで Ctrl-C を押すか、`./stop.sh` を実行します。
+サーバーを停止するには、同じターミナルで Ctrl-C を押すか、`./bin/stop.sh` を実行します。
 
 ### setup.sh が尋ねる内容
 
@@ -137,7 +137,7 @@ git switch strix-halo-96gb
 
 ```bash
 git pull
-./refresh.sh
+./bin/refresh.sh
 ```
 
 サーバーを停止するかどうかを確認し、残りの手順を案内します。
@@ -148,14 +148,14 @@ git pull
 
 ```bash
 git pull
-./refresh.sh --image 0.18.17
+./bin/refresh.sh --image 0.18.17
 ```
 
 上流が提供する最新の Halogen Flash バージョンを取得することもできます。
 
 ```bash
 git pull
-./refresh.sh --image latest
+./bin/refresh.sh --image latest
 ```
 
 ### メインブランチに戻る

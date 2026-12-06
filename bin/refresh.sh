@@ -3,7 +3,7 @@
 # verify the checkpoint's integrity, and optionally update the pinned image
 # tag in config.env.
 #
-# Usage: ./refresh.sh [--image <tag|reference>] [--verify]
+# Usage: ./bin/refresh.sh [--image <tag|reference>] [--verify]
 #   --image   set the engine version in config.env without prompting
 #   --verify  hash the local checkpoint against the repo (a few minutes)
 #
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="$SCRIPT_DIR/config.env"
+CONFIG_FILE="$SCRIPT_DIR/../config.env"
 DEFAULT_MODELS_DIR="$HOME/models/halogen-models"
 VISION_FILE="qwen38-flash-next-vision.hgn"
 HASH_FILE="checkpoint.sha256"
@@ -26,7 +26,7 @@ HASH_FILE="checkpoint.sha256"
 V2_MIN_IMAGE="0.15.0"
 
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 require_not_root
 
@@ -47,14 +47,14 @@ while (( $# )); do
             shift
             ;;
         *)
-            echo "Unknown option: $1. Usage: ./refresh.sh [--image <version>] [--verify]" >&2
+            echo "Unknown option: $1. Usage: ./bin/refresh.sh [--image <version>] [--verify]" >&2
             exit 1
             ;;
     esac
 done
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
-    err "config.env not found. Run ./setup.sh first, then ./refresh.sh after git pull."
+    err "config.env not found. Run ./bin/setup.sh first, then ./bin/refresh.sh after git pull."
 fi
 
 load_config "$CONFIG_FILE"
@@ -71,7 +71,7 @@ echo "============================================"
 echo ""
 
 if [[ -z "${HALOGEN_IMAGE:-}" ]]; then
-    err "HALOGEN_IMAGE not set in config.env. Re-run ./setup.sh."
+    err "HALOGEN_IMAGE not set in config.env. Re-run ./bin/setup.sh."
 fi
 
 # ── Stop the running server ──────────────────────────────────────────────────
@@ -81,11 +81,11 @@ fi
 if have podman && server_running; then
     if ! ask_yes_no "  Halogen Flash is running. Stop it to update?" y; then
         echo ""
-        echo "  Refresh needs the server stopped. Run ./stop.sh, then ./refresh.sh again."
+        echo "  Refresh needs the server stopped. Run ./bin/stop.sh, then ./bin/refresh.sh again."
         exit 1
     fi
     # Which shape answers now decides what starting it again means: the small
-    # models alone come back with ./npu.sh serve, a checkpoint with ./run.sh.
+    # models alone come back with ./bin/npu.sh serve, a checkpoint with ./bin/run.sh.
     running_key="$(running_model_key || true)"
     declare -n running_name="MODEL_CONTAINER_$running_key"
     was_alone=false
@@ -95,7 +95,7 @@ if have podman && server_running; then
     unset -n running_name
     bash "$SCRIPT_DIR/stop.sh" || err "Could not stop the server. Nothing was changed."
     if [ "$was_alone" = true ]; then
-        echo "  It served the small models alone. Bring them back with: ./npu.sh serve"
+        echo "  It served the small models alone. Bring them back with: ./bin/npu.sh serve"
     fi
 fi
 echo ""
@@ -373,7 +373,7 @@ offer_quant_switch() {
     echo "  Nothing else is touched: the vision file and tokenizer stay."
     echo ""
     if ! ask_yes_no "  Switch this volume to v2 now? (RECOMMENDED; deletes older quant and downloads new version ~110 GiB)" n; then
-        echo "  Keeping w4b for now. Run ./refresh.sh again when ready."
+        echo "  Keeping w4b for now. Run ./bin/refresh.sh again when ready."
         return 0
     fi
 
@@ -402,13 +402,13 @@ offer_quant_switch() {
         if (( rc == 0 )); then
             ok "v2 is ready."
             echo ""
-            echo "  Start it with ./run.sh"
+            echo "  Start it with ./bin/run.sh"
         else
-            warn "v2 is still incomplete. Run ./refresh.sh to resume."
+            warn "v2 is still incomplete. Run ./bin/refresh.sh to resume."
         fi
     else
         warn "The download did not finish."
-        warn "The w4b files are already gone: re-run ./refresh.sh or ./run.sh"
+        warn "The w4b files are already gone: re-run ./bin/refresh.sh or ./bin/run.sh"
         warn "to resume the v2 transfer. The config already points at v2."
     fi
     echo ""
@@ -450,15 +450,15 @@ offer_v2_repoint() {
             rewrite_config_key CHECKPOINT_SHA256 "" >/dev/null
             CHECKPOINT_SHA256=""
             warn "Repo unreachable, so the sha256 pin is cleared rather than"
-            warn "left pointing at w4b. ./refresh.sh re-pins it when online."
+            warn "left pointing at w4b. ./bin/refresh.sh re-pins it when online."
         fi
         CK_BASE="$HF_CHECKPOINT_FILE"
         CK_PATH="$MODELS_DIR/$CK_BASE"
         echo ""
         echo "  Nothing was deleted and nothing was downloaded."
-        echo "  Start it with ./run.sh"
+        echo "  Start it with ./bin/run.sh"
     else
-        echo "  Staying on w4b. ./refresh.sh asks again next time."
+        echo "  Staying on w4b. ./bin/refresh.sh asks again next time."
     fi
     echo ""
 }
@@ -488,7 +488,7 @@ else
         if (( V2_SHA_RC == 2 )); then
             warn "Can't switch to v2: python3 is missing."
         else
-            warn "Can't reach the download server. Run ./refresh.sh when online."
+            warn "Can't reach the download server. Run ./bin/refresh.sh when online."
         fi
     else
         offer_quant_switch "$V2_REMOTE_SHA"
@@ -504,7 +504,7 @@ echo ""
 info "=== Set API key ==="
 if api_key_present "$CONFIG_FILE"; then
     ok "API key already configured. Not rotating it."
-    echo "  To rotate: ./setup.sh, or edit HALOGEN_API_KEY in config.env by hand."
+    echo "  To rotate: ./bin/setup.sh, or edit HALOGEN_API_KEY in config.env by hand."
 else
     echo "  Currently no API key is set. Any program can access Halogen Server without a key or password"
     if ask_yes_no "  Generate an API key? (RECOMMENDED)" y; then
@@ -568,7 +568,7 @@ offer_update_flow() {
     done
     echo "  Halogen Flash can't run until the new model (~110 GiB) finishes downloading."
     if ! ask_yes_no "  Update now?" n; then
-        echo "  Keeping the current model (nothing deleted or downloaded). Run ./refresh.sh to update later."
+        echo "  Keeping the current model (nothing deleted or downloaded). Run ./bin/refresh.sh to update later."
         return 0
     fi
 
@@ -590,7 +590,7 @@ offer_update_flow() {
     if hf_download_models "$MODELS_DIR" "$HALOGEN_IMAGE" "$VISION_FLAG" "$CK_BASE"; then
         ok "Download finished."
     else
-        warn "The download did not finish — re-run ./refresh.sh or ./run.sh to resume."
+        warn "The download did not finish — re-run ./bin/refresh.sh or ./bin/run.sh to resume."
     fi
 }
 
@@ -639,7 +639,7 @@ offer_weights_download() {
     if ! ask_yes_no "  Download now? (~110 GiB, resumes if interrupted)" y; then
         READY=0
         echo ""
-        echo "  Halogen Flash can't run without the model. Run ./refresh.sh again to download it."
+        echo "  Halogen Flash can't run without the model. Run ./bin/refresh.sh again to download it."
         return 0
     fi
 
@@ -663,11 +663,11 @@ offer_weights_download() {
                 [[ -n "$name" ]] || continue
                 printf '    %-28s %s\n' "$name" "$detail"
             done <<< "$still_bad"
-            echo "  Run ./refresh.sh again to resume."
+            echo "  Run ./bin/refresh.sh again to resume."
         fi
     else
         READY=0
-        warn "Download didn't finish. Run ./refresh.sh again to resume."
+        warn "Download didn't finish. Run ./bin/refresh.sh again to resume."
     fi
 }
 
@@ -733,7 +733,7 @@ else
         list_weights_problem "$WSTATUS"
         echo ""
         echo "  Halogen cannot run without the checkpoint, and the repo is"
-        echo "  unreachable. Reconnect and run ./refresh.sh again."
+        echo "  unreachable. Reconnect and run ./bin/refresh.sh again."
     else
         ok "Checkpoint present: $CK_PATH ($(du -sh "$CK_PATH" | cut -f1))"
         if [[ "$VERIFY" == "true" ]]; then
@@ -866,9 +866,9 @@ if (( ${FREED_BYTES:-0} > 0 )); then
     echo "  Freed:      $(bytes_gib "$FREED_BYTES") GiB of older versions"
 fi
 if [[ "${READY:-1}" == "1" ]]; then
-    echo -e "  Ready:      \033[1;32mYes\033[0m — ./run.sh"
+    echo -e "  Ready:      \033[1;32mYes\033[0m — ./bin/run.sh"
 else
     echo -e "  Ready:      \033[1;31mNo\033[0m — the checkpoint is not complete."
-    echo "              Run ./refresh.sh again and select Yes when prompted to download."
+    echo "              Run ./bin/refresh.sh again and select Yes when prompted to download."
 fi
 echo "============================================"

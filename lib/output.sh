@@ -20,7 +20,7 @@ have() { command -v "$1" &>/dev/null; }
 # require_podman — stop with one line when podman is missing. Every script
 # that talks to containers asks the same way.
 require_podman() {
-    have podman || err "podman is needed. Run ./setup.sh to install it."
+    have podman || err "podman is needed. Run ./bin/setup.sh to install it."
 }
 
 # setup_running — an interactive setup.sh is working right now. Reports look
@@ -29,7 +29,7 @@ require_podman() {
 # setup_running — an interactive setup.sh is working right now. Reports look
 # at this instead of each keeping its own pgrep.
 setup_running() {
-    pgrep -f "$HFS_ROOT/setup.sh" >/dev/null 2>&1
+    pgrep -f "$HFS_ROOT/bin/setup.sh" >/dev/null 2>&1
 }
 
 # legacy_quant_files — the deprecated w4b era's files: the checkpoint, its

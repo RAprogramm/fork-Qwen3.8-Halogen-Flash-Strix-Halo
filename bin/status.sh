@@ -2,12 +2,12 @@
 # status.sh — Show which Halogen Flash model answers right now.
 #
 # Reads container names and labels from the model registry in lib/common.sh
-# and asks the server which model it serves. Switching models is ./use.sh.
+# and asks the server which model it serves. Switching models is ./bin/use.sh.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 hfs_init_colors
 
@@ -34,7 +34,7 @@ if [ -n "$name" ] && server_without_checkpoint "$name"; then
     else
         printf '  %-12s%s\n' 'NPU side' "${C_YELLOW}named in config.env${C_OFF} — the server answers no model list"
     fi
-    echo "Start the big model: ./run.sh"
+    echo "Start the big model: ./bin/run.sh"
     exit 0
 fi
 
@@ -43,12 +43,12 @@ if [ -z "$name" ]; then
     if setup_running; then
         got="$(du -sh "$(model_dir "${MODEL_KEYS[0]}")" 2>/dev/null | cut -f1 || true)"
         echo "Setup is downloading now${got:+, $got on disk so far}. Watch again in a while."
-    elif [ ! -f "$SCRIPT_DIR/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
+    elif [ ! -f "$SCRIPT_DIR/../config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
         declare -n first_label="MODEL_LABEL_${MODEL_KEYS[0]}"
         echo "Not set up on this machine yet. Run /halogen init to download the server and $first_label."
         unset -n first_label
     else
-        echo "Start it: ./run.sh, or switch with ./use.sh ${MODEL_KEYS[0]}"
+        echo "Start it: ./bin/run.sh, or switch with ./bin/use.sh ${MODEL_KEYS[0]}"
     fi
     exit 0
 fi
@@ -118,17 +118,17 @@ if side:
     line("NPU side", c(G, f"{len(side)} loaded · ") + ", ".join(side))
 PYEOF
 if npu_wanted && [ -z "$(npu_device)" ]; then
-    printf '  %-12s%s\n' "NPU side" "${C_YELLOW}named in config.env${C_OFF} — no device yet: ./npu.sh host-check"
+    printf '  %-12s%s\n' "NPU side" "${C_YELLOW}named in config.env${C_OFF} — no device yet: ./bin/npu.sh host-check"
 fi
 fresh="$(weights_fresh 2>/dev/null)" || true
 case "$fresh" in
     current) printf '  %-12s%s\n' Weights "${C_GREEN}current${C_OFF}${C_DIM} — matches the Hugging Face listing${C_OFF}" ;;
-    changed) printf '  %-12s%s\n' Weights "${C_YELLOW}upstream files changed${C_OFF} — ./setup.sh re-checks and repairs" ;;
+    changed) printf '  %-12s%s\n' Weights "${C_YELLOW}upstream files changed${C_OFF} — ./bin/setup.sh re-checks and repairs" ;;
 esac
 if podman_container_running "$HFS_SEARCH_CONTAINER"; then
     printf '  %-12s%s\n' "Web search" "${C_GREEN}on${C_OFF} — the local service answers"
 elif podman_container_exists "$HFS_SEARCH_CONTAINER"; then
-    printf '  %-12s%s\n' "Web search" "${C_YELLOW}off${C_OFF} — stopped. Start it: ./search.sh start"
+    printf '  %-12s%s\n' "Web search" "${C_YELLOW}off${C_OFF} — stopped. Start it: ./bin/search.sh start"
 else
-    printf '  %-12s%s\n' "Web search" "${C_YELLOW}off${C_OFF} — not set up: ./search.sh install"
+    printf '  %-12s%s\n' "Web search" "${C_YELLOW}off${C_OFF} — not set up: ./bin/search.sh install"
 fi

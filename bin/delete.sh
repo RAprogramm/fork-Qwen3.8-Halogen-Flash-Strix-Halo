@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # delete.sh — Delete a downloaded model from this machine.
 #
-# Usage: ./delete.sh <model> [confirm]
+# Usage: ./bin/delete.sh <model> [confirm]
 # The first run says what would be deleted and how much; nothing is deleted
 # until you run it again with confirm. The model running now can't be deleted.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 TARGET="${1:-}"
 CONFIRM="${2:-}"
 if ! is_model_key "$TARGET"; then
-    echo "Usage: ./delete.sh [$(IFS='|'; printf '%s' "${MODEL_KEYS[*]}")] [confirm]" >&2
+    echo "Usage: ./bin/delete.sh [$(IFS='|'; printf '%s' "${MODEL_KEYS[*]}")] [confirm]" >&2
     exit 1
 fi
 
@@ -43,7 +43,7 @@ if [ ! -d "$dir" ]; then
     exit 0
 fi
 if podman_container_running "$container"; then
-    echo "$label is running now. Stop it first: ./stop.sh"
+    echo "$label is running now. Stop it first: ./bin/stop.sh"
     exit 1
 fi
 
@@ -51,7 +51,7 @@ size=$(du -sh "$dir" 2>/dev/null | cut -f1)
 if [ "$CONFIRM" != "confirm" ]; then
     echo "This deletes the $label model (~$size) from: $dir"
     echo "$label can't run until it is downloaded again."
-    echo "To delete, run: ./delete.sh $TARGET confirm (or /halogen delete $TARGET confirm)"
+    echo "To delete, run: ./bin/delete.sh $TARGET confirm (or /halogen delete $TARGET confirm)"
     exit 0
 fi
 rm -rf -- "$dir"

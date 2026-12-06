@@ -2,7 +2,7 @@
 # setup.sh — Interactive onboarding for Qwen3.8-Flash-Next via halogen-flash-server
 # on AMD Strix Halo.
 #
-# Usage: ./setup.sh [--lowvram]
+# Usage: ./bin/setup.sh [--lowvram]
 #   --lowvram   set up the low VRAM model (ht43) with the 8-bit KV cache
 #
 # Writes config.env (plain KEY=value data) which run.sh reads. Re-running
@@ -10,14 +10,14 @@
 # The engine is halogen-flash-server: a prebuilt container image. No local
 # builds. Weights (~110 GiB) are fetched by the container on first start
 # (HALOGEN_DOWNLOAD); setup offers the same transfer itself, so a completed
-# setup usually means ./run.sh starts a server rather than a download.
+# setup usually means ./bin/run.sh starts a server rather than a download.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_FILE="$SCRIPT_DIR/config.env"
+CONFIG_FILE="$SCRIPT_DIR/../config.env"
 
 # shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/lib/common.sh"
+. "$SCRIPT_DIR/../lib/common.sh"
 
 require_not_root
 
@@ -29,7 +29,7 @@ for arg in "$@"; do
     case "$arg" in
         --lowvram) LOWVRAM=true ;;
         *)
-            echo "Error: unknown option: $arg (usage: ./setup.sh [--lowvram])" >&2
+            echo "Error: unknown option: $arg (usage: ./bin/setup.sh [--lowvram])" >&2
             exit 1
             ;;
     esac
@@ -42,11 +42,11 @@ CONFIG_WRITTEN=false
 on_interrupt() {
     echo ""
     if [[ "$CONFIG_WRITTEN" == "true" ]]; then
-        warn "Setup interrupted (Ctrl-C). Config saved to $CONFIG_FILE. Run ./setup.sh to finish."
+        warn "Setup interrupted (Ctrl-C). Config saved to $CONFIG_FILE. Run ./bin/setup.sh to finish."
     elif [[ "${BOOT_HANDLED:-false}" == "true" ]]; then
-        warn "Setup interrupted (Ctrl-C). Boot change applied, config not saved. Run ./setup.sh to finish."
+        warn "Setup interrupted (Ctrl-C). Boot change applied, config not saved. Run ./bin/setup.sh to finish."
     else
-        warn "Setup interrupted (Ctrl-C). Nothing was saved. Run ./setup.sh to finish."
+        warn "Setup interrupted (Ctrl-C). Nothing was saved. Run ./bin/setup.sh to finish."
     fi
     if [[ "${MODELS_DIR_PENDING:-false}" == "true" ]]; then
         warn "Create the weights directory first: ${MODELS_DIR:-<unset>}"
@@ -165,7 +165,7 @@ require_sudo() {
     echo "      usermod -aG wheel $TARGET_USER"
     echo "      visudo -f /etc/sudoers.d/wheel    # add: %wheel ALL=(ALL:ALL) ALL"
     echo ""
-    echo "  Then log out, log back in, and run ./setup.sh again."
+    echo "  Then log out, log back in, and run ./bin/setup.sh again."
     exit 1
 }
 
@@ -174,7 +174,7 @@ require_sudo() {
 # tested — tuned installs tuned-adm, and tuned-adm is what setup calls.
 # pkg_for_distro() translates the package name when the distros differ.
 REQUIRED_TOOLS=(
-    "git:git:cloning this repo and running ./refresh.sh after a git pull"
+    "git:git:cloning this repo and running ./bin/refresh.sh after a git pull"
     "curl:curl:reading the model repo's sha256 list, and the fallback downloader"
     "python3:python3:reading the model repo's sha256 and size list"
     "podman:podman:running the engine container"
@@ -245,11 +245,11 @@ if ((${#still_missing[@]} > 0)); then
             for pkg in "${still_missing[@]}"; do
                 still_pkgs+=("$(pkg_for_distro "$pkg")")
             done
-            err "Still missing: $still_list. Run ./setup.sh again to retry the install
+            err "Still missing: $still_list. Run ./bin/setup.sh again to retry the install
         OR install them yourself: $(pkg_install_display "${still_pkgs[@]}")"
             ;;
         *)
-            err "Still missing: $still_list. Run ./setup.sh again to retry the install
+            err "Still missing: $still_list. Run ./bin/setup.sh again to retry the install
         OR install them with your package manager."
             ;;
     esac
@@ -303,10 +303,10 @@ else
             ok "Groups updated. Takes effect in a new session."
             NEEDS_RELOGIN=true
         else
-            err "Couldn't update the groups. Run the command above yourself, then run ./setup.sh again."
+            err "Couldn't update the groups. Run the command above yourself, then run ./bin/setup.sh again."
         fi
     else
-        err "GPU access is required. Add the groups, then run ./setup.sh again."
+        err "GPU access is required. Add the groups, then run ./bin/setup.sh again."
     fi
 fi
 echo ""
@@ -324,7 +324,7 @@ cmdline_has() {
 # iommu.passthrough=1 rather than amd_iommu=off: both leave the GPU without
 # address translation, and only one of them still shows the NPU to its driver.
 # amd_iommu=off hides the device completely, so the small models cannot run —
-# ./npu.sh host-check makes the same replacement.
+# ./bin/npu.sh host-check makes the same replacement.
 EXPECTED_PARAMS=(
     "iommu.passthrough=1"
     "ttm.pages_limit=31457280"
@@ -502,7 +502,7 @@ if [[ "$IOMMU_CONFLICT" == "true" ]]; then
     warn "amd_iommu=off is on your boot command line. The GPU runs without address translation, but the NPU stays hidden from its driver, so the small models cannot run."
     echo "  Replacing it with iommu.passthrough=1 keeps the GPU as fast and gives the NPU back:"
     echo ""
-    echo "      sudo ./npu.sh host-install    # edits the boot entries, keeping a backup of each"
+    echo "      sudo ./bin/npu.sh host-install    # edits the boot entries, keeping a backup of each"
     echo ""
     echo "  Then reboot to apply it."
 fi
@@ -529,14 +529,14 @@ if [[ "$KERNEL_TOO_OLD" == "true" && "$OS_ID" == "ubuntu" ]]; then
             ok "HWE kernel installed."
             NEEDS_REBOOT_NOW=true
         else
-            err "Kernel install failed. Install 7.0 or newer yourself, then run ./setup.sh again."
+            err "Kernel install failed. Install 7.0 or newer yourself, then run ./bin/setup.sh again."
         fi
     else
         err "Kernel $KERNEL_RELEASE is too old. Install kernel 7.0+ (sudo apt install -y linux-generic-hwe-24.04),
-reboot, then run ./setup.sh again."
+reboot, then run ./bin/setup.sh again."
     fi
 elif [[ "$KERNEL_TOO_OLD" == "true" ]]; then
-    err "Kernel $KERNEL_RELEASE is too old. Boot kernel 7.0 or newer, then run ./setup.sh again."
+    err "Kernel $KERNEL_RELEASE is too old. Boot kernel 7.0 or newer, then run ./bin/setup.sh again."
 else
     ok "Kernel $KERNEL_RELEASE (7.0+ required)."
 fi
@@ -568,7 +568,7 @@ if [[ "${NEEDS_REBOOT_NOW}" == "true" || "${NEEDS_RELOGIN}" == "true" ]]; then
         fi
     fi
     echo ""
-    echo "  Reboot, then run ./setup.sh once again."
+    echo "  Reboot, then run ./bin/setup.sh once again."
     echo ""
     exit 0
 fi
@@ -714,7 +714,7 @@ while true; do
         # the same invalid default forever.
         DIR_ATTEMPTS=$((DIR_ATTEMPTS + 1))
         if (( DIR_ATTEMPTS >= 5 )); then
-            err "Too many invalid directory choices. Re-run ./setup.sh."
+            err "Too many invalid directory choices. Re-run ./bin/setup.sh."
         fi
         echo "  The weights directory must be an absolute path, got '$MODELS_DIR'." >&2
         continue
@@ -742,7 +742,7 @@ while true; do
                     dir_ok=true
                 else
                     warn "Couldn't create $MODELS_DIR."
-                    err "Exiting setup. Create it yourself, then run ./setup.sh again."
+                    err "Exiting setup. Create it yourself, then run ./bin/setup.sh again."
                 fi
                 break
                 ;;
@@ -752,7 +752,7 @@ while true; do
                 ;;
             3)
                 warn "The weights directory ($MODELS_DIR) must exist for the"
-                warn "server to run. Create it and re-run ./setup.sh."
+                warn "server to run. Create it and re-run ./bin/setup.sh."
                 exit 130
                 ;;
             *)
@@ -777,7 +777,7 @@ if REMOTE_CK_SHA="$(hf_remote_sha256 "$CHECKPOINT_FILE")"; then
 else
     # Exit 2 means curl or python3 is missing, not that the repo is offline.
     case "$?" in
-        2) warn "Needs python3 to check the model version. Install it, then run ./setup.sh again." ;;
+        2) warn "Needs python3 to check the model version. Install it, then run ./bin/setup.sh again." ;;
         *) warn "Couldn't check the model version (offline?)." ;;
     esac
     REMOTE_CK_SHA=""
@@ -796,9 +796,9 @@ echo ""
 
 survey_weights() {
 # ── Existing checkpoint check ────────────────────────────────────────────────
-# A complete checkpoint means ./run.sh downloads nothing, so the ~130 GiB
+# A complete checkpoint means ./bin/run.sh downloads nothing, so the ~130 GiB
 # free-disk requirement does not apply. Completeness is judged by size: the
-# downloader verifies what it fetches, and ./refresh.sh --verify hashes an
+# downloader verifies what it fetches, and ./bin/refresh.sh --verify hashes an
 # existing file on request.
 CK_PATH="$MODELS_DIR/$CHECKPOINT_FILE"
 CK_NEEDS_DOWNLOAD=true
@@ -813,7 +813,7 @@ if [[ -f "$CK_PATH" ]]; then
         info "Model found (~${CK_GIB} GiB). It looks complete."
         CK_NEEDS_DOWNLOAD=false
     else
-        warn "Model is incomplete (${CK_GIB} GiB of ${CK_MIN_GIB}). ./setup.sh will offer to finish it."
+        warn "Model is incomplete (${CK_GIB} GiB of ${CK_MIN_GIB}). ./bin/setup.sh will offer to finish it."
     fi
 else
     info "Model not downloaded yet."
@@ -857,7 +857,7 @@ if [[ -f "$LEGACY_CK_PATH" ]]; then
     elif (( BOTH_QUANTS == 1 )); then
         ok "Keeping the old model (w4b). The server uses v2."
     else
-        warn "Keeping w4b. v2 needs space for both. ./refresh.sh can switch later."
+        warn "Keeping w4b. v2 needs space for both. ./bin/refresh.sh can switch later."
     fi
     echo ""
 fi
@@ -869,7 +869,7 @@ if [[ "$CK_NEEDS_DOWNLOAD" == "true" ]]; then
     if [[ -z "$avail" ]]; then
         warn "Could not check free disk space for $MODELS_DIR."
     elif (( avail < DISK_MIN_GIB )); then
-        err "Only ${avail} GiB free. Setup needs ${DISK_MIN_GIB} GiB. Free some space, then run ./setup.sh again."
+        err "Only ${avail} GiB free. Setup needs ${DISK_MIN_GIB} GiB. Free some space, then run ./bin/setup.sh again."
     fi
 else
     ok "Model already in place. No download needed."
@@ -883,7 +883,7 @@ info "=== Writing config ==="
 # Back up the current settings before they are overwritten. The backup keeps
 # the API key, so the folder is private, like the one lib/common.sh uses.
 if [[ -f "$CONFIG_FILE" ]]; then
-    CONFIG_BACKUP_DIR="$SCRIPT_DIR/backups"
+    CONFIG_BACKUP_DIR="$SCRIPT_DIR/../backups"
     mkdir -p "$CONFIG_BACKUP_DIR"
     chmod 700 "$CONFIG_BACKUP_DIR" 2>/dev/null || true
     CONFIG_BACKUP="$CONFIG_BACKUP_DIR/config.env-$(date +%Y-%m-%d-%H-%M-%S)"
@@ -900,9 +900,9 @@ if [[ -n "$API_KEY" ]]; then
 fi
 
 # The 8-bit KV cache is written only when --lowvram asked for it. Otherwise
-# the line stays commented so the knob is still discoverable; ./run.sh
+# the line stays commented so the knob is still discoverable; ./bin/run.sh
 # --lowvram forces it on for one start without a config change.
-KV8_LINE="# HALOGEN_KV8=1                  # 8-bit KV cache (halves KV memory); ./run.sh --lowvram forces it on"
+KV8_LINE="# HALOGEN_KV8=1                  # 8-bit KV cache (halves KV memory); ./bin/run.sh --lowvram forces it on"
 if [[ "$HALOGEN_KV8" == "1" ]]; then
     KV8_LINE=$'# 8-bit KV cache (halves the attention cache memory). Set 0 for 16-bit.\nHALOGEN_KV8=1'
 fi
@@ -943,7 +943,7 @@ fi
 if [[ -n "$REMOTE_CK_SHA" ]]; then
     echo "CHECKPOINT_SHA256=$REMOTE_CK_SHA" >> "$CONFIG_FILE"
 else
-    echo "# CHECKPOINT_SHA256=   # (set by ./refresh.sh when online)" >> "$CONFIG_FILE"
+    echo "# CHECKPOINT_SHA256=   # (set by ./bin/refresh.sh when online)" >> "$CONFIG_FILE"
 fi
 if [[ "$HALOGEN_VISION_TOWER" == "1" && -n "$REMOTE_VISION_SHA" ]]; then
     echo "VISION_SHA256=$REMOTE_VISION_SHA" >> "$CONFIG_FILE"
@@ -978,7 +978,7 @@ echo ""
 if [[ -n "$(git -C "$SCRIPT_DIR" rev-parse --git-dir 2>/dev/null)" ]]; then
     if [[ -z "$(git -C "$SCRIPT_DIR" config --get core.hooksPath 2>/dev/null)" ]]; then
         git -C "$SCRIPT_DIR" config core.hooksPath .githooks
-        ok "Commit checks are on: every commit runs ./check.sh"
+        ok "Commit checks are on: every commit runs ./scripts/check.sh"
     else
         ok "Commit checks: core.hooksPath already set to $(git -C "$SCRIPT_DIR" config --get core.hooksPath)"
     fi
@@ -998,7 +998,7 @@ else
             warn "Image pull failed. run.sh will pull on first start."
         fi
     else
-        echo "  Skipped. ./run.sh downloads it on first start."
+        echo "  Skipped. ./bin/run.sh downloads it on first start."
     fi
 fi
 echo ""
@@ -1041,7 +1041,7 @@ else
         # Re-check space: the gate above ran before the image pull.
         avail="$(disk_avail_gib "$MODELS_DIR" 2>/dev/null)" || avail=""
         if [[ -n "$avail" ]] && (( avail < DISK_MIN_GIB )); then
-            warn "Only ${avail} GiB free. Free some space, then run ./setup.sh again."
+            warn "Only ${avail} GiB free. Free some space, then run ./bin/setup.sh again."
         else
             if hf_download_models "$MODELS_DIR" "$DEFAULT_IMAGE" "$VISION_FLAG" "$CHECKPOINT_FILE"; then
                 ok "Download finished."
@@ -1058,14 +1058,14 @@ else
                             incomplete) echo "    incomplete: $file ($detail)" ;;
                         esac
                     done <<<"$WEIGHTS_STATUS"
-                    warn "Run ./setup.sh again to resume."
+                    warn "Run ./bin/setup.sh again to resume."
                 fi
             else
-                warn "Download didn't finish. Run ./setup.sh again to resume."
+                warn "Download didn't finish. Run ./bin/setup.sh again to resume."
             fi
         fi
     else
-        warn "Skipped. ./run.sh downloads the model on first start."
+        warn "Skipped. ./bin/run.sh downloads the model on first start."
     fi
 fi
 echo ""
@@ -1091,7 +1091,7 @@ if [[ "$HALOGEN_VISION_TOWER" == "1" ]]; then
     elif [[ -n "$REMOTE_VISION_SHA" ]]; then
         if ask_yes_no "  Download the vision file now (0.84 GiB)?" y; then
             hf_fetch_file "$VISION_FILE" "$REMOTE_VISION_SHA" "$MODELS_DIR" || \
-                warn "Vision file download failed. Run ./setup.sh again."
+                warn "Vision file download failed. Run ./bin/setup.sh again."
         else
             warn "Vision is on, but its file is missing. The server won't start with images enabled."
         fi
@@ -1131,18 +1131,18 @@ echo "  API key:    $API_KEY"
 echo "  Send it as Authorization: Bearer $API_KEY (or x-api-key: $API_KEY)."
 elif [[ "$BIND_HOST" != "127.0.0.1" ]]; then
 echo ""
-echo "  WARNING: no API key. Anyone on your network can use it. Add one with ./refresh.sh."
+echo "  WARNING: no API key. Anyone on your network can use it. Add one with ./bin/refresh.sh."
 fi
 echo ""
-echo "  Start:      ./run.sh"
-echo "  Stop:       ./stop.sh"
-echo "  Update:     ./refresh.sh   (after git pull)"
+echo "  Start:      ./bin/run.sh"
+echo "  Stop:       ./bin/stop.sh"
+echo "  Update:     ./bin/refresh.sh   (after git pull)"
 echo ""
 if [[ "$WEIGHTS_READY" == "true" ]]; then
-echo "  Start the server with ./run.sh. The first start takes a few minutes."
+echo "  Start the server with ./bin/run.sh. The first start takes a few minutes."
 else
 SUMMARY_REMAINING="$(download_gib_estimate "$MODELS_DIR" "$VISION_FLAG" "$CHECKPOINT_FILE")"
-echo "  Run ./run.sh to download the model (~${SUMMARY_REMAINING} GiB)."
+echo "  Run ./bin/run.sh to download the model (~${SUMMARY_REMAINING} GiB)."
 fi
 echo ""
 
