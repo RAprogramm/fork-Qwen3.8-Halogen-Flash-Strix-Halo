@@ -54,6 +54,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- make the plugin author an object the schema accepts
 - stand in the NPU device for the serve port tests
 - hfs-gate double-answer and stale-ROOT block
 - fail a dead start at once and name every log it leaves
