@@ -5,6 +5,11 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
+- run every check from one script before a commit lands
+- add a serve command to the plugin for the small models alone
+- serve the NPU models alone so the big model starts on demand
+- show the status when a bare start finds the model running
+- run the small NPU models the config names
 - watch the running model's log live with log.sh
 - generate the changelog with git-cliff and gate it in CI
 - generate the changelog from the commit history
@@ -24,6 +29,9 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Changed
+- name the empty slot plainly and keep only the newest start logs
+- keep one server name and treat the checkpoint as a slot in it
+- patch the boot entries in place instead of rebuilding them
 - drop the hfs shortcut and the doubled command form
 - grow the changelog incrementally from its marker
 - start every registry model through one generic run.sh path
@@ -46,6 +54,11 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- hfs-gate double-answer and stale-ROOT block
+- fail a dead start at once and name every log it leaves
+- hand the NPU settings to both server shapes
+- stop recommending the kernel parameter that hides the NPU
+- fill the empty slot on start and answer each command once
 - keep search settings at machine level so a plugin update cannot orphan them
 - say why the search service failed to start
 - count the machine config in the status path and mirror settings complete
@@ -63,6 +76,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Maintenance
+- regenerate the changelog on push and fixture the NPU models
 - fetch the full history so the changelog gate sees every commit
 - run with least permissions and no stored credentials
 - name the marketplace after the account
