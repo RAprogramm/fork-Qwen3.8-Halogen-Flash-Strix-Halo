@@ -49,6 +49,23 @@ done
 
 if [[ -z "$MODEL_KEY" ]]; then
     MODEL_KEY="$(preferred_start_model 2>/dev/null || true)"
+    if [[ -t 0 && -t 1 ]]; then
+        echo "Select what to start:"
+        echo ""
+        print_models_table all
+        echo ""
+        echo "NPU sidecars only: ./bin/npu.sh serve"
+        echo ""
+        if [[ -n "$MODEL_KEY" ]]; then
+            read -r -p "Model key [${MODEL_KEY}]: " picked || true
+        else
+            read -r -p "Model key: " picked || true
+        fi
+        picked="${picked//[[:space:]]/}"
+        if [[ -n "$picked" ]]; then
+            MODEL_KEY="$picked"
+        fi
+    fi
     if [[ -z "$MODEL_KEY" ]]; then
         echo "No model selected yet. Pick an installed model:"
         echo ""
@@ -56,6 +73,11 @@ if [[ -z "$MODEL_KEY" ]]; then
         echo ""
         echo "Start with: ./bin/run.sh <model>"
         echo "Or switch with: ./bin/use.sh <model>"
+        exit 1
+    fi
+    if ! is_model_key "$MODEL_KEY"; then
+        echo "Error: unknown model: $MODEL_KEY" >&2
+        echo "Known models: ${MODEL_KEYS[*]}" >&2
         exit 1
     fi
 fi
