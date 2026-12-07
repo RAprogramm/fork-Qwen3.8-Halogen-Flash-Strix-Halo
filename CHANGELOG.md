@@ -73,6 +73,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- run.sh port guard, npu.sh grub if-else, init.sh anthro check
 - make opencode halogen command resolve repo root
 - synced doc paths, tightened the machine config folder
 - one place for the boot rebuild, the env extras and the download repo
@@ -102,6 +103,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Maintenance
+- bump the halogen plugin to 1.1.2 [skip ci]
 - add release helper script
 - bump the halogen plugin to 1.0.3 [skip ci]
 - bump the halogen plugin to 1.0.2 [skip ci]
