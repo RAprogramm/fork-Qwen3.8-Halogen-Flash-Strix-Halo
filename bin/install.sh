@@ -69,6 +69,9 @@ if [ -n "$img" ]; then
     fi
 fi
 
+if [ -x "$SCRIPT_DIR/../scripts/opencode-config.sh" ]; then
+    "$SCRIPT_DIR/../scripts/opencode-config.sh" sync "$TARGET" >/dev/null 2>&1 || true
+fi
 echo "Installed: $label"
 echo "Path: ${dir/#$HOME/~}"
 echo "Start: ./bin/use.sh $TARGET"

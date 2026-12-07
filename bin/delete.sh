@@ -22,37 +22,37 @@ declare -n container="MODEL_CONTAINER_$TARGET"
 dir="$(model_dir "$TARGET")"
 
 # Guard against deleting an arbitrary directory: canonicalize the path and
-# reject /, $HOME and any ancestor of $HOME. A model directory must live under
-# $HOME/models or be an explicit subdirectory the user chose in setup.sh.
+# allow only a strict subdirectory under $HOME.
 canon="$(cd "$dir" 2>/dev/null && pwd -P || true)"
-if [[ -z "$canon" ]]; then
+if [[ -z "$canon" || ! -d "$canon" ]]; then
     echo "$label is not installed ($dir)."
     exit 0
 fi
 case "$canon" in
-    /|"$HOME"|"$HOME"/*)
+    /|"$HOME"|/home|/usr|/var|/opt|/tmp|/etc)
+        echo "Error: refusing to delete unsafe path: $canon" >&2
+        exit 1
         ;;
+    "$HOME"/*) ;;
     *)
-        echo "Error: $label models dir '$dir' is not under $HOME. Refusing to delete." >&2
+        echo "Error: model dir '$canon' is not under $HOME. Refusing to delete." >&2
         exit 1
         ;;
 esac
-
-if [ ! -d "$dir" ]; then
-    echo "$label is not installed ($dir)."
-    exit 0
-fi
 if podman_container_running "$container"; then
     echo "$label is running now. Stop it first: ./bin/stop.sh"
     exit 1
 fi
 
-size=$(du -sh "$dir" 2>/dev/null | cut -f1)
+size=$(du -sh "$canon" 2>/dev/null | cut -f1)
 if [ "$CONFIRM" != "confirm" ]; then
-    echo "This deletes the $label model (~$size) from: $dir"
+    echo "This deletes the $label model (~$size) from: $canon"
     echo "$label can't run until it is downloaded again."
     echo "To delete, run: ./bin/delete.sh $TARGET confirm (or /halogen delete $TARGET confirm)"
     exit 0
 fi
-rm -rf -- "$dir"
-echo "Deleted $label ($size) from $dir."
+rm -rf -- "$canon"
+if [ -x "$SCRIPT_DIR/../scripts/opencode-config.sh" ]; then
+    "$SCRIPT_DIR/../scripts/opencode-config.sh" remove "$TARGET" >/dev/null 2>&1 || true
+fi
+echo "Deleted $label ($size) from $canon."

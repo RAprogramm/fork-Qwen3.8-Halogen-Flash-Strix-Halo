@@ -39,7 +39,7 @@ model_missing=0
 if [ -d "$first_dir" ]; then
     echo "OK: $first_label is installed in $first_dir."
 else
-    echo "No model installed yet. $first_label is the best model today; ./bin/setup.sh downloads it (~110 GiB)."
+    echo "No main model installed yet. Run ./bin/setup.sh to download weights, or use /halogen models to choose an installed model."
     model_missing=1
     ready=0
 fi
@@ -73,6 +73,11 @@ elif [ -n "$(plugin_gate_copy)" ]; then
     echo "OK: the plugin's copy of these commands is current."
 fi
 
+if [ -x "$SCRIPT_DIR/../scripts/integrations.sh" ]; then
+    "$SCRIPT_DIR/../scripts/integrations.sh" --status || true
+    echo "Integrations setup: ./scripts/integrations.sh --ask"
+fi
+
 if [ "$ready" -eq 1 ]; then
     echo "Everything is ready. /halogen status shows the server."
     echo "Models: /halogen models"
@@ -86,7 +91,7 @@ elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
         setup_log="$(new_start_log setup)"
         setsid nohup "$SCRIPT_DIR/setup.sh" </dev/null >"$setup_log" 2>&1 &
         if [ "$model_missing" -eq 1 ]; then
-            echo "Starting the download of $first_label (~110 GiB) in the background."
+            echo "Starting setup in the background (model download may be ~110 GiB)."
         else
             echo "Starting ./bin/setup.sh in the background: it writes config.env with default answers."
         fi

@@ -1176,3 +1176,4 @@ survey_weights
 write_config_file
 fetch_everything
 report_summary
+"$SCRIPT_DIR/../scripts/integrations.sh" --ask || true

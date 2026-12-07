@@ -48,8 +48,10 @@ if [ -z "$TARGET" ]; then
     fi
     echo ""
     print_models_table all
+    print_npu_models_table all
     echo ""
     echo "Choose: ./bin/use.sh <model>"
+    echo "NPU:    ./bin/npu.sh status|fetch|list"
     exit 0
 fi
 
@@ -85,7 +87,8 @@ fi
 
 # "Already running" means this model answers.
 if [ "$FORCE" = false ] && podman_container_running "$container" && server_without_checkpoint "$container"; then
-    echo "The server runs without a checkpoint. Starting $label and loading the model..."
+    echo "The server runs without a checkpoint. Stopping it and starting $label..."
+    stop_model "$container"
 elif [ "$FORCE" = false ] && podman_container_running "$container" && server_answers "$(server_setting PORT)" "$(server_setting HALOGEN_API_KEY)"; then
     set_last_used_model "$TARGET" || true
     echo "$label is already running (no changes)."
@@ -106,6 +109,9 @@ else
 fi
 
 set_last_used_model "$TARGET" || true
+if [ -x "$SCRIPT_DIR/../scripts/opencode-config.sh" ]; then
+    "$SCRIPT_DIR/../scripts/opencode-config.sh" sync "$TARGET" >/dev/null 2>&1 || true
+fi
 print_start_update_hints "$TARGET" || true
 
 echo "Starting ${TARGET}... waiting for it to answer (a cold start may take a few minutes)."
