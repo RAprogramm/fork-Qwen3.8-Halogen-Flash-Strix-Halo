@@ -70,57 +70,10 @@ fi
 # reaches the scripts as itself and meets the registry, not the filesystem.
 set -f
 
-case "$cmd" in
-    ""|status)
-        if [ ! -f "$ROOT/config.env" ] && [ ! -f "$HFS_CONFIG_FALLBACK" ]; then
-            out="Halogen Flash is not set up on this machine yet. Run /halogen init to check what is missing."
-        else
-            out=$("$ROOT/bin/status.sh" 2>&1)
-        fi ;;
-    start|run)
-        target="$(preferred_start_model 2>/dev/null || true)"
-        if [ -z "$target" ]; then
-            out="No last used model selected. Choose an installed model first.
-$("$ROOT/bin/models.sh" 2>&1)"
-        else
-            out=$("$ROOT/bin/use.sh" "$target" 2>&1)
-        fi ;;
-    use|use[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/use.sh" "$@" 2>&1) ;;
-    stop)       out=$("$ROOT/bin/stop.sh" 2>&1) ;;
-    serve)      out=$("$ROOT/bin/npu.sh" serve 2>&1) ;;
-    npu|npu[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/npu.sh" "${@:-status}" 2>&1) ;;
-    restart|reload)
-        cur="$(running_model_key 2>/dev/null || true)"
-        if [ -z "$cur" ]; then
-            cur="$(preferred_start_model 2>/dev/null || true)"
-        fi
-        if [ -z "$cur" ]; then
-            out="No running or last used model to restart. Choose one:
-$("$ROOT/bin/models.sh" 2>&1)"
-        else
-            declare -n cur_label="MODEL_LABEL_$cur"
-            # Detached on purpose: the restart outlives this chat, because the
-            # model answering here goes down with it and returns minutes later.
-            restart_log="${HFS_RESTART_LOG:-$(new_start_log restart)}"
-            setsid nohup "$ROOT/bin/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
-            out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back.
-Everything the restart prints: $restart_log"
-            unset -n cur_label
-        fi
-        ;;
-    models|models[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/models.sh" "$@" 2>&1) ;;
-    installed|installed[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/models.sh" installed "$@" 2>&1) ;;
-    init)       out=$("$ROOT/bin/init.sh" 2>&1) ;;
-    install|install[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/install.sh" "$@" 2>&1) ;;
-    delete|delete[[:space:]]*)
-                set -- $cmd; shift; out=$("$ROOT/bin/delete.sh" "$@" 2>&1) ;;
-    help)       out=$("$ROOT/bin/help.sh" 2>&1) ;;
-    *) out="Unknown command: $cmd
-$("$ROOT/bin/help.sh" 2>&1)" ;;
-esac
+if [ -z "$cmd" ]; then
+    cmd="status"
+fi
+# shellcheck disable=SC2086
+set -- $cmd
+out=$("$ROOT/bin/halogen.sh" "$@" 2>&1) || true
 printf '%s' "$out" | python3 -c 'import json,sys; msg=sys.stdin.read().strip() or "(no output)"; print(json.dumps({"decision":"block","reason":msg,"suppressOriginalPrompt":True}))'

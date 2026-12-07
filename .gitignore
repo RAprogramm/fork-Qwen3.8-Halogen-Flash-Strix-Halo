@@ -6,4 +6,5 @@ logs/
 backups/
 .config.env.tmp.*
 TODO.md
-.opencode/
+.opencode/index/
+.opencode/**/background-worker.*

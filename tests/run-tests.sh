@@ -428,9 +428,9 @@ for kind in start restart setup; do
 done
 
 echo "== the scripts agree with each other"
-# A command the plugin offers and the gate does not know answers "Unknown
+# A command the plugin offers and the dispatcher does not know answers "Unknown
 # command" — the one gap a new command file can open on its own.
-gate_missing="$(python3 - "$ROOT/.claude/hooks/hfs-gate.sh" "$ROOT/.claude-plugin/commands" <<'PY'
+gate_missing="$(python3 - "$ROOT/bin/halogen.sh" "$ROOT/.claude-plugin/commands" <<'PY'
 import glob, os, re, sys
 patterns = set()
 for line in open(sys.argv[1]):
@@ -448,8 +448,8 @@ for path in sorted(glob.glob(os.path.join(sys.argv[2], "*.md"))):
 print(" ".join(missing))
 PY
 )"
-[ -z "$gate_missing" ] && ok "every command file has a branch in the gate" \
-    || bad "commands the gate never answers:$gate_missing"
+[ -z "$gate_missing" ] && ok "every command file has a branch in the dispatcher" \
+    || bad "commands the dispatcher never answers:$gate_missing"
 no_desc=""
 for f in "$ROOT"/.claude-plugin/commands/*.md; do
     grep -q '^description: ' "$f" || no_desc="$no_desc $(basename "$f")"
