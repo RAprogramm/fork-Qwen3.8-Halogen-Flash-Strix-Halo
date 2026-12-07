@@ -33,24 +33,24 @@ status() {
     [ -f "$HOME/.claude/settings.json" ] && echo "  Claude settings: present" || echo "  Claude settings: not present"
 }
 
-install_opencode_command() {
-    local repo_root dst
+write_repo_pointer() {
+    local repo_root pointer
     repo_root="$(cd "$SCRIPT_DIR/.." && pwd)"
+    pointer="$HOME/.config/halogen-flash/repo_root"
+    mkdir -p "$(dirname "$pointer")"
+    printf '%s\n' "$repo_root" > "$pointer"
+    echo "Saved Halogen repo pointer: $pointer"
+}
+
+install_opencode_command() {
+    local repo_root src dst
+    repo_root="$(cd "$SCRIPT_DIR/.." && pwd)"
+    src="$repo_root/.opencode/commands/halogen.md"
     dst="$HOME/.config/opencode/commands/halogen.md"
     mkdir -p "$(dirname "$dst")"
-    cat > "$dst" <<EOF
----
-description: Manage Halogen Flash server and models (status/start/stop/use/restart/serve/npu/models/installed/install/delete/init/help)
-agent: build
----
-
-Run this Halogen Flash command and report the result.
-
-!\`$repo_root/bin/halogen.sh \$ARGUMENTS\`
-
-If no arguments were provided, show the status or help output and suggest the next command.
-EOF
-    echo "Installed OpenCode command: $dst"
+    ln -sfn "$src" "$dst"
+    write_repo_pointer
+    echo "Installed OpenCode command (symlink): $dst -> $src"
 }
 
 sync_opencode_config() {
@@ -66,7 +66,7 @@ sync_opencode_config() {
 install_claude_plugin() {
     local repo_root
     repo_root="$(cd "$SCRIPT_DIR/.." && pwd)"
-    if ! have_cmd claude; then
+    if ! have claude; then
         echo "Claude Code CLI not found."
         return 0
     fi
@@ -79,6 +79,7 @@ install_claude_plugin() {
 }
 
 configure_claude_server() {
+    write_repo_pointer
     if [ -x "$SCRIPT_DIR/claude-config.sh" ]; then
         "$SCRIPT_DIR/claude-config.sh" || true
     fi
