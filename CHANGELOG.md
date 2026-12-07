@@ -5,7 +5,11 @@ All notable changes are generated from the commit history by ./changelog.sh.
 ## Unreleased
 
 ### Added
-- store last used model state and show a model selection table in CLI and Claude Code
+- prompt for model choice on interactive run
+- unify model listings and refresh docs
+- add opencode config sync and setup integrations
+- add halogen dispatcher and opencode command
+- make model management a command center
 - add flint support and improve halogen model management
 - categorize the commands, generate the README table, automate the plugin bump
 - a tidy layout and a README that says what this fork is for
@@ -34,8 +38,6 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Changed
-- start and restart use the last used model instead of defaulting to qwen
-- split model state and selection UI into small lib modules for maintenance and tests
 - the setup flow reads as eight named phases
 - one lib part per concern, common.sh only sources them
 - one hf CLI ladder, one folder reader, one manifest parser
@@ -71,6 +73,7 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Fixed
+- make opencode halogen command resolve repo root
 - synced doc paths, tightened the machine config folder
 - one place for the boot rebuild, the env extras and the download repo
 - name the bare origin branch in the pre-push test
@@ -99,6 +102,8 @@ All notable changes are generated from the commit history by ./changelog.sh.
 
 
 ### Maintenance
+- add release helper script
+- bump the halogen plugin to 1.0.3 [skip ci]
 - bump the halogen plugin to 1.0.2 [skip ci]
 - regenerate the changelog on push and fixture the NPU models
 - fetch the full history so the changelog gate sees every commit
