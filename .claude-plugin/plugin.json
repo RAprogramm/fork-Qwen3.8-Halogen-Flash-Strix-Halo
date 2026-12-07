@@ -1,11 +1,11 @@
 {
   "name": "halogen",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "author": {
     "name": "RAprogramm",
     "email": "andrey.rozanov.vl@gmail.com"
   },
-  "description": "Run and manage the Halogen Flash server from Claude Code: status, start, stop, restart, small-models-only serving, model switching, model listing, setup, delete",
+  "description": "Run and manage the Halogen Flash server from Claude Code: status, start, stop, restart, model table, model switching, install, delete, setup, and NPU controls",
   "commands": "./.claude-plugin/commands/",
   "hooks": "./.claude/hooks/hooks.json"
 }

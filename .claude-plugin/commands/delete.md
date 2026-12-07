@@ -1,7 +1,7 @@
 ---
 category: Models
 description: Delete a downloaded model (asks to confirm first)
-argument-hint: [qwen|inkling|flint] [confirm]
+argument-hint: <model> [confirm]
 order: 32
 ---
 

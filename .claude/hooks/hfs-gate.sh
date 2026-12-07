@@ -35,7 +35,6 @@ if [ ! -f "$ROOT/lib/common.sh" ]; then
 fi
 # shellcheck source=../../lib/common.sh
 . "$ROOT/lib/common.sh"
-first_model="${MODEL_KEYS[0]}"
 
 # One prompt reaches two copies of this script: the repo registers it in
 # .claude/settings.json, and an installed plugin registers a snapshot of its
@@ -78,7 +77,14 @@ case "$cmd" in
         else
             out=$("$ROOT/bin/status.sh" 2>&1)
         fi ;;
-    start|run)  out=$("$ROOT/bin/use.sh" "$first_model" 2>&1) ;;
+    start|run)
+        target="$(preferred_start_model 2>/dev/null || true)"
+        if [ -z "$target" ]; then
+            out="No last used model selected. Choose an installed model first.
+$("$ROOT/bin/models.sh" 2>&1)"
+        else
+            out=$("$ROOT/bin/use.sh" "$target" 2>&1)
+        fi ;;
     use|use[[:space:]]*)
                 set -- $cmd; shift; out=$("$ROOT/bin/use.sh" "$@" 2>&1) ;;
     stop)       out=$("$ROOT/bin/stop.sh" 2>&1) ;;
@@ -86,22 +92,31 @@ case "$cmd" in
     npu|npu[[:space:]]*)
                 set -- $cmd; shift; out=$("$ROOT/bin/npu.sh" "${@:-status}" 2>&1) ;;
     restart|reload)
-        cur="$(running_model_key)" || cur="$first_model"
-        declare -n cur_label="MODEL_LABEL_$cur"
-        # Detached on purpose: the restart outlives this chat, because the
-        # model answering here goes down with it and returns minutes later.
-        # Its log lives at machine level: a plugin update replaces the folder
-        # this copy sits in, and the record of a restart that failed has to
-        # outlive the folder it failed in.
-        restart_log="${HFS_RESTART_LOG:-$(new_start_log restart)}"
-        setsid nohup "$ROOT/bin/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
-        out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back.
+        cur="$(running_model_key 2>/dev/null || true)"
+        if [ -z "$cur" ]; then
+            cur="$(preferred_start_model 2>/dev/null || true)"
+        fi
+        if [ -z "$cur" ]; then
+            out="No running or last used model to restart. Choose one:
+$("$ROOT/bin/models.sh" 2>&1)"
+        else
+            declare -n cur_label="MODEL_LABEL_$cur"
+            # Detached on purpose: the restart outlives this chat, because the
+            # model answering here goes down with it and returns minutes later.
+            restart_log="${HFS_RESTART_LOG:-$(new_start_log restart)}"
+            setsid nohup "$ROOT/bin/use.sh" "$cur" --force </dev/null >>"$restart_log" 2>&1 &
+            out="Restarting $cur_label so it picks up the new settings. The model answers again in a few minutes; /halogen status shows when it is back.
 Everything the restart prints: $restart_log"
-        unset -n cur_label
+            unset -n cur_label
+        fi
         ;;
-    models)     out=$("$ROOT/bin/models.sh" 2>&1) ;;
-    installed)  out=$("$ROOT/bin/installed.sh" 2>&1) ;;
+    models|models[[:space:]]*)
+                set -- $cmd; shift; out=$("$ROOT/bin/models.sh" "$@" 2>&1) ;;
+    installed|installed[[:space:]]*)
+                set -- $cmd; shift; out=$("$ROOT/bin/models.sh" installed "$@" 2>&1) ;;
     init)       out=$("$ROOT/bin/init.sh" 2>&1) ;;
+    install|install[[:space:]]*)
+                set -- $cmd; shift; out=$("$ROOT/bin/install.sh" "$@" 2>&1) ;;
     delete|delete[[:space:]]*)
                 set -- $cmd; shift; out=$("$ROOT/bin/delete.sh" "$@" 2>&1) ;;
     help)       out=$("$ROOT/bin/help.sh" 2>&1) ;;

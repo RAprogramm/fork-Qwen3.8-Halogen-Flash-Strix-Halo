@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# switch.sh — Start one model in place of the one that runs.
+# switch.sh — Switch to another installed model.
 #
 # Usage: ./bin/switch.sh [model]
-#   no argument  start the model that is not running now
-# use.sh does the work: it stops what holds the port, starts the model named,
-# and waits until it answers. This script only picks a model when the call
-# names none, so both names reach one implementation and one set of messages.
-# Model names and containers come from the registry in lib/common.sh.
+#   no argument  pick another installed model (if unambiguous) or show choices
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,16 +11,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 TARGET="${1:-}"
 if [ -z "$TARGET" ]; then
-    current="$(running_model_key)" || current=""
+    current="$(running_model_key 2>/dev/null || true)"
+    candidates=()
     for key in "${MODEL_KEYS[@]}"; do
-        if [ "$key" != "$current" ]; then
-            TARGET="$key"
-            break
+        if [ "$key" != "$current" ] && model_installed "$key"; then
+            candidates+=("$key")
         fi
     done
-    # A registry with one model has nothing to switch to: the model that runs
-    # is named back, and use.sh says there is nothing to change.
-    [ -n "$TARGET" ] || TARGET="$current"
+    if [ "${#candidates[@]}" -eq 1 ]; then
+        TARGET="${candidates[0]}"
+    else
+        echo "Select a model to run:"
+        echo ""
+        print_models_table all
+        echo ""
+        echo "Switch with: ./bin/switch.sh <model>"
+        exit 1
+    fi
 fi
 
 exec "$SCRIPT_DIR/use.sh" "$TARGET"

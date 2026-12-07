@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# installed.sh — Show which Halogen Flash models are on this machine.
-#
-# Labels, folders, and container names come from the model registry in
-# lib/common.sh; the main model's folder follows config.env. The layout
-# matches status.sh: a label column and one readable line per model.
+# installed.sh — Compatibility wrapper: show installed models.
 set -euo pipefail
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/common.sh
-. "$SCRIPT_DIR/../lib/common.sh"
-
-hfs_init_colors
-
-echo "${C_BOLD}Halogen Flash${C_OFF} — models on this machine:"
-for key in "${MODEL_KEYS[@]}"; do
-    declare -n label="MODEL_LABEL_$key"
-    declare -n container="MODEL_CONTAINER_$key"
-    dir="$(model_dir "$key")"
-    shown="${dir/#$HOME/~}"
-    if [ -d "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
-        state="${C_GREEN}installed${C_OFF} · $(du -sh "$dir" 2>/dev/null | cut -f1)"
-        newest="$(find "$dir" -name '*.hgn' -printf '%TY-%Tm-%Td\n' 2>/dev/null | sort -r | head -1)"
-        [ -n "$newest" ] && state="$state · since $newest"
-        podman_container_running "$container" && state="$state · ${C_BOLD}running now${C_OFF}"
-    else
-        state="${C_YELLOW}not installed${C_OFF} · $shown"
-    fi
-    printf '  %-20s%s\n' "$label" "$state"
-    unset -n label container
-done
+exec "$SCRIPT_DIR/models.sh" installed

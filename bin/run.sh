@@ -23,13 +23,12 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
 fi
 
 # ── Arguments ────────────────────────────────────────────────────────────────
-# A bare start runs the main model, tuned by config.env. Any other registry
-# model starts from its own registry entry: image, context, and folder.
-# --log duplicates everything the engine prints into logs/. Off by default:
-# engine output is large and a normal start needs no record of it.
-# --lowvram forces the 8-bit KV cache for this start. It never changes the
-# model — the one named (or defaulted) here keeps running.
-MODEL_KEY="${MODEL_KEYS[0]}"
+# A bare start uses the last used installed model (or the running one).
+# If no model was selected before, show the model table and exit.
+# --log duplicates everything the engine prints into logs/. Off by default.
+# --lowvram forces the 8-bit KV cache for this start (main qwen model).
+MODEL_KEY=""
+EXPLICIT_MODEL=false
 LOG=false
 LOWVRAM=false
 for arg in "$@"; do
@@ -39,6 +38,7 @@ for arg in "$@"; do
         *)
             if is_model_key "$arg"; then
                 MODEL_KEY="$arg"
+                EXPLICIT_MODEL=true
             else
                 echo "Error: unknown argument: $arg (usage: ./bin/run.sh [model] [--log] [--lowvram])" >&2
                 exit 1
@@ -46,6 +46,19 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+if [[ -z "$MODEL_KEY" ]]; then
+    MODEL_KEY="$(preferred_start_model 2>/dev/null || true)"
+    if [[ -z "$MODEL_KEY" ]]; then
+        echo "No model selected yet. Pick an installed model:"
+        echo ""
+        print_models_table all
+        echo ""
+        echo "Start with: ./bin/run.sh <model>"
+        echo "Or switch with: ./bin/use.sh <model>"
+        exit 1
+    fi
+fi
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
     echo "Error: config.env not found. Run ./bin/setup.sh first." >&2
@@ -139,6 +152,7 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
             exit 1
         fi
     fi
+    check_start_preflight "$MODEL_KEY"
     # Every model answers on the same port, so whatever runs must leave first.
     for running_key in "${MODEL_KEYS[@]}"; do
         declare -n r_container="MODEL_CONTAINER_$running_key"
@@ -180,6 +194,7 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
         m_mount="$m_mount:ro"
     fi
     m_cmd+=(-v "$m_mount" "$m_image")
+    set_last_used_model "$MODEL_KEY" || true
     exec "${m_cmd[@]}"
 fi
 
@@ -200,13 +215,21 @@ take_port_from_running_server() {
     fi
 }
 
-# A bare start while the main model already answers is a question, not a
-# restart: show the status instead of starting anything. This must run before
-# the weights pre-flight, otherwise a bare start can offer a download before
-# it shows status. It applies only to a truly bare invocation: no model key,
-# no --log, no --lowvram.
-if [[ "$MODEL_KEY" == "${MODEL_KEYS[0]}" && "$LOG" == "false" && "$LOWVRAM" == "false" ]]; then
-    take_port_from_running_server
+# A bare start while a model already runs is a question, not a restart.
+# Show status instead of starting anything. Only a truly bare invocation.
+if [[ "$EXPLICIT_MODEL" == "false" && "$LOG" == "false" && "$LOWVRAM" == "false" ]]; then
+    running_key="$(running_model_key 2>/dev/null || true)"
+    if [[ -n "$running_key" ]]; then
+        declare -n _rc="MODEL_CONTAINER_$running_key"
+        _running_name="$_rc"
+        unset -n _rc
+        if [[ "$running_key" == "$MODEL_KEY" ]] && server_without_checkpoint "$_running_name"; then
+            echo "Stopping $(model_stop_name "$_running_name" "$MODEL_LABEL_qwen") — the model needs its port."
+            stop_model "$_running_name" >/dev/null
+        else
+            exec "$SCRIPT_DIR/status.sh"
+        fi
+    fi
 fi
 
 if [[ ! -d "$MODELS_DIR" ]]; then
@@ -480,6 +503,9 @@ if [[ -z "${PODMAN_CHILD_PID:-}" ]]; then
     trap term_handler TERM
     trap int_handler INT
 fi
+
+check_start_preflight "$MODEL_KEY"
+set_last_used_model "$MODEL_KEY" || true
 
 # The search service borrows the model's network namespace, so it can only start
 # once this container is up — and it has to be up before the model finishes

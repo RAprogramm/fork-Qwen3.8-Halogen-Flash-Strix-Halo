@@ -356,14 +356,6 @@ running_model_key() {
 # server_running — a model from the registry runs right now, in either shape:
 # with a checkpoint loaded or with the small models alone. Scripts that ask
 # "is the server up" use this instead of one container name of their own.
-
-# server_running — a model from the registry runs right now, in either shape:
-# with a checkpoint loaded or with the small models alone. Scripts that ask
-# "is the server up" use this instead of one container name of their own.
 server_running() {
     running_model_key >/dev/null
 }
-
-# normalize_image <value>
-# Turns what a user types into a full image reference. A bare tag (0.20.7,
-# latest), a :tag, or a complete reference all work.

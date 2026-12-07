@@ -115,15 +115,15 @@ The `/halogen` surface, generated from the plugin's command files (`./scripts/re
 | Category | Command | Description |
 |---|---|---|
 | Server | `/halogen:status` | Show which model runs right now, with port and version |
-| Server | `/halogen:start (run)` | Start the server and wait until the model answers |
+| Server | `/halogen:start (run)` | Start the last used model and wait until it answers |
 | Server | `/halogen:stop` | Stop the running model |
-| Server | `/halogen:restart (reload)` | Restart the server so it picks up new settings |
+| Server | `/halogen:restart (reload)` | Restart the running (or last used) model so it picks up new settings |
 | Server | `/halogen:serve` | Serve only the NPU's small models — the big checkpoint stays on disk |
 | Server | `/halogen:npu [status\|list\|check\|fetch\|update\|probe\|host-check\|serve\|autostart ...]` | Manage NPU sidecar models (status/list/check/fetch/update/probe/serve/autostart) |
-| Models | `/halogen:use [qwen\|inkling\|flint] [--force]` | Switch the server to another installed model; with no argument, shows what runs now |
-| Models | `/halogen:models` | List the models Peonist AI publishes on Hugging Face |
-| Models | `/halogen:installed` | List the models downloaded to this machine |
-| Models | `/halogen:delete [qwen\|inkling\|flint] [confirm]` | Delete a downloaded model (asks to confirm first) |
+| Models | `/halogen:install <model>` | Prepare an installed/ready model entry (does not start the model) |
+| Models | `/halogen:use [model] [--force]` | Show model table, or start/switch to a selected installed model |
+| Models | `/halogen:models [list\|installed\|available\|running\|remote]` | Show model table (installed/running/last used) or remote Hugging Face catalog |
+| Models | `/halogen:delete <model> [confirm]` | Delete a downloaded model (asks to confirm first) |
 | Setup | `/halogen:init` | Check this machine and set up Halogen Flash if missing |
 | Help | `/halogen:help` | List all Halogen Flash commands with one line each |
 <!-- commands:end -->
@@ -149,9 +149,9 @@ To use the commands from any folder, install the integration as a plugin from yo
 /plugin install halogen@ra
 ```
 
-Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use qwen`, `/halogen:use flint`, `/halogen:serve`, `/halogen:npu status`, `/halogen:models`, `/halogen:installed`, `/halogen:delete`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
+Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use <model>`, `/halogen:serve`, `/halogen:npu status`, `/halogen:models`, `/halogen:installed`, `/halogen:delete`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
 
-No clone needed: on a machine without Halogen Flash, `/halogen` says so, `/halogen init` starts the setup and the download of Qwen3.8-Flash-Next in the background, `/halogen status` shows the progress, and `/halogen start` starts the server once it is done.
+No clone needed: on a machine without Halogen Flash, `/halogen` says so, `/halogen init` starts setup and the download of Qwen3.8-Flash-Next in the background, `/halogen status` shows the progress, and `/halogen start` starts the last used model once it is ready. Use `/halogen models` to see installed/running models and pick one.
 
 ### Web search for Claude Code
 

@@ -1,16 +1,45 @@
 #!/usr/bin/env bash
-# models.sh — List the models Peonist AI publishes on Hugging Face.
+# models.sh — Show Halogen Flash models and their local status.
 #
-# Reads the public Hugging Face list for the author that owns the model this
-# repo downloads (HF_REPO_ID in lib/common.sh). No running server is needed.
+# Usage:
+#   ./bin/models.sh [list|installed|available|running|remote]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
 
-AUTHOR="${HF_REPO_ID%%/*}"
-API="https://huggingface.co/api/models?author=$AUTHOR"
+FILTER="${1:-list}"
+case "$FILTER" in
+    list|all|"") FILTER="all" ;;
+    --installed) FILTER="installed" ;;
+    --available|--not-installed|not-installed) FILTER="available" ;;
+    --running) FILTER="running" ;;
+    remote|--remote|installed|available|running) ;;
+    *)
+        echo "Usage: ./bin/models.sh [list|installed|available|running|remote]" >&2
+        exit 1
+        ;;
+esac
 
-data=$(curl -fsS -m 20 "$API") || err "Couldn't reach Hugging Face. Check your internet connection and run ./bin/models.sh again."
-printf '%s' "$data" | HF_AUTHOR="$AUTHOR" python3 -c 'import json,os,sys; d=json.load(sys.stdin); print("Models by %s on Hugging Face:" % os.environ["HF_AUTHOR"]); [print(" ", m["modelId"]) for m in d]'
+case "$FILTER" in
+    remote)
+        AUTHOR="${HF_REPO_ID%%/*}"
+        API="https://huggingface.co/api/models?author=$AUTHOR"
+        data=$(curl -fsS -m 20 "$API") || err "Couldn't reach Hugging Face. Check your internet connection and run ./bin/models.sh remote again."
+        printf '%s' "$data" | HF_AUTHOR="$AUTHOR" python3 -c 'import json,os,sys; d=json.load(sys.stdin); print("Models by %s on Hugging Face:" % os.environ["HF_AUTHOR"]); [print(" ", m["modelId"]) for m in d]'
+        ;;
+    all|installed|available|running)
+        case "$FILTER" in
+            installed) echo "Installed models:" ;;
+            available) echo "Available (not installed) models:" ;;
+            running) echo "Running models:" ;;
+            all) echo "Models:" ;;
+        esac
+        echo ""
+        print_models_table "$FILTER"
+        echo ""
+        echo "Use: ./bin/use.sh <model>      start/switch"
+        echo "     ./bin/models.sh remote    Hugging Face catalog"
+        ;;
+esac

@@ -1,53 +1,64 @@
 #!/usr/bin/env bash
-# use.sh — Make one installed model the one that runs, and wait until it answers.
+# use.sh — Start/switch to a selected model and wait until it answers.
 #
-# Usage: ./bin/use.sh <model> [--force]
-#   no argument  show which model is running now, without switching
-#   --force      restart the model even when it already runs
-# The model starts detached: no terminal stays open, and the script exits
-# once the model answers. Use stop.sh to stop it. Switching to the model
-# that already runs changes nothing unless --force is given.
-# Model names, labels, and containers come from the registry in lib/common.sh.
+# Usage: ./bin/use.sh [model] [--force]
+#   no argument  show running model and the model table
+#   --force      restart the selected model even when it already runs
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/../lib/common.sh"
-READY_TIMEOUT="${READY_TIMEOUT:-600}"
-
-if ! have podman || ! have curl; then
-    echo "Error: podman and curl are needed." >&2
-    exit 1
-fi
 
 TARGET=""
-FORCE=0
+FORCE=false
 for arg in "$@"; do
     case "$arg" in
-        --force) FORCE=1 ;;
+        --force) FORCE=true ;;
         *)
-            if [ -n "$TARGET" ]; then
-                echo "Usage: ./bin/use.sh <model> [--force]" >&2
+            if [ -z "$TARGET" ]; then
+                TARGET="$arg"
+            else
+                echo "Error: unknown argument: $arg" >&2
+                echo "Usage: ./bin/use.sh [model] [--force]" >&2
                 exit 1
             fi
-            TARGET="$arg"
             ;;
     esac
 done
 
 if [ -z "$TARGET" ]; then
-    if [ "$FORCE" -eq 1 ]; then
+    if [ "$FORCE" = true ]; then
         echo "Usage: ./bin/use.sh <model> [--force] — --force needs a model to restart" >&2
         exit 1
     fi
-    exec "$SCRIPT_DIR/status.sh"
+    current="$(running_model_key 2>/dev/null || true)"
+    if [ -n "$current" ]; then
+        declare -n current_label="MODEL_LABEL_$current"
+        echo "Running now: $current ($current_label)"
+        unset -n current_label
+    else
+        echo "Running now: none"
+    fi
+    last="$(last_used_model 2>/dev/null || true)"
+    if [ -n "$last" ]; then
+        echo "Last used:   $last"
+    else
+        echo "Last used:   none"
+    fi
+    echo ""
+    print_models_table all
+    echo ""
+    echo "Choose: ./bin/use.sh <model>"
+    exit 0
 fi
+
 if ! is_model_key "$TARGET"; then
-    list=""
-    for key in "${MODEL_KEYS[@]}"; do
-        [ -d "$(model_dir "$key")" ] && list="${list:+$list, }$key"
-    done
-    echo "Unknown model: ${TARGET}. Installed: ${list:-none}. Run ./bin/installed.sh for details." >&2
+    echo "Unknown model: ${TARGET}" >&2
+    echo "" >&2
+    print_models_table all >&2
+    echo "" >&2
+    echo "Choose: ./bin/use.sh <model>" >&2
     exit 1
 fi
 
@@ -55,76 +66,76 @@ declare -n label="MODEL_LABEL_$TARGET"
 declare -n container="MODEL_CONTAINER_$TARGET"
 declare -n create_dir="MODEL_CREATE_DIR_$TARGET"
 dir="$(model_dir "$TARGET")"
-if [ ! -d "$dir" ]; then
-    if [ "${create_dir:-0}" = "1" ]; then
-        mkdir -p "$dir"
-    else
-        echo "$label is not installed ($dir). Run ./bin/setup.sh to download it." >&2
-        exit 1
-    fi
+if [ ! -d "$dir" ] && [ "${create_dir:-0}" != "1" ]; then
+    shown="${dir/#$HOME/~}"
+    echo "Error: $label is not installed in $shown" >&2
+    echo "" >&2
+    print_models_table all >&2
+    echo "" >&2
+    echo "Install/select another model: ./bin/use.sh <installed-model>" >&2
+    exit 1
 fi
+unset -n create_dir
 
-# "Already running" means this model answers. One server holds the port in two
-# shapes, and the shape without a checkpoint holds the name while the model
-# waits on disk — that start is what this call is for, not a reason to stop.
-if [ "$FORCE" -eq 0 ] && podman_container_running "$container" \
-        && ! server_without_checkpoint "$container"; then
-    echo "$label is already running. Nothing changed; add --force to restart it."
-    exit 0
-fi
-
-# Without a port there is nothing to wait for, and stopping a working server to
-# find that out is worse than saying it here. config.env is the only source.
-if [ -z "$(server_setting PORT)" ]; then
-    echo "Error: no port in config.env, so nothing can be waited for. Run ./bin/setup.sh first." >&2
+port="$(server_setting PORT)"
+if [ -z "$port" ]; then
+    echo "Error: no port in config.env. Run ./bin/setup.sh first." >&2
     exit 1
 fi
 
-# The search service borrows the model's network: it must be gone before a
-# model stops. run.sh brings it back beside the model it starts.
-search_down
-
-for key in "${MODEL_KEYS[@]}"; do
-    declare -n other="MODEL_CONTAINER_$key"
-    declare -n other_label="MODEL_LABEL_$key"
-    if podman_container_running "$other"; then
-        echo "Stopping $(model_stop_name "$other" "$other_label") — $label needs its port..."
-        stop_model "$other"
-    elif podman_container_exists "$other"; then
-        echo "Removing stopped $other_label..."
-        podman rm "$other"
+# "Already running" means this model answers.
+if [ "$FORCE" = false ] && podman_container_running "$container" && server_without_checkpoint "$container"; then
+    echo "The server runs without a checkpoint. Starting $label and loading the model..."
+elif [ "$FORCE" = false ] && podman_container_running "$container" && server_answers "$(server_setting PORT)" "$(server_setting HALOGEN_API_KEY)"; then
+    set_last_used_model "$TARGET" || true
+    echo "$label is already running (no changes)."
+    echo "Restart it: ./bin/use.sh $TARGET --force"
+    exit 0
+elif [ "$FORCE" = true ] && podman_container_running "$container"; then
+    echo "Restarting $label..."
+    stop_model "$container"
+else
+    other="$(running_model_key 2>/dev/null || true)"
+    if [ -n "$other" ] && [ "$other" != "$TARGET" ]; then
+        declare -n other_container="MODEL_CONTAINER_$other"
+        declare -n other_label="MODEL_LABEL_$other"
+        echo "Stopping $(model_stop_name "$other_container" "$other_label") — $label needs its port..."
+        stop_model "$other_container"
+        unset -n other_container other_label
     fi
-    unset -n other other_label
-done
+fi
 
-# run.sh takes the model name from the registry and starts it. The start is
-# detached, so nothing is left to read a terminal: everything the engine prints
-# goes to a start log instead. The container runs with --rm, so a start that
-# dies takes the container with it, and this file is what is left to read.
-START_LOG="$(new_start_log start)"
-setsid nohup "$SCRIPT_DIR/run.sh" "$TARGET" </dev/null >"$START_LOG" 2>&1 &
-START_PID=$!
+set_last_used_model "$TARGET" || true
+print_start_update_hints "$TARGET" || true
 
-echo "Starting ${TARGET}... waiting for it to answer (a cold start reads the model first, a few minutes)."
-echo "Everything the engine prints: $START_LOG"
-API_KEY="$(server_setting HALOGEN_API_KEY)"
-PORT="$(server_setting PORT)"
-deadline=$(( $(date +%s) + READY_TIMEOUT ))
-while ! server_answers "$PORT" "$API_KEY"; do
-    # A start that has already given up is not a slow one. Its own last lines
-    # name the reason, and reading them now beats waiting ten minutes for an
-    # answer that cannot arrive.
-    if ! podman_container_running "$container" && ! detached_alive "$START_PID"; then
+echo "Starting ${TARGET}... waiting for it to answer (a cold start may take a few minutes)."
+mkdir -p "$HOME/.cache/halogen-flash"
+start_log="$(new_start_log start)"
+if [ "${HFS_SYNC_START:-0}" = "1" ]; then
+    bash "$SCRIPT_DIR/run.sh" "$TARGET" >>"$start_log" 2>&1 &
+else
+    setsid nohup bash "$SCRIPT_DIR/run.sh" "$TARGET" >>"$start_log" 2>&1 &
+fi
+starter_pid=$!
+log_tail() { tail -n 12 "$start_log" 2>/dev/null | sed 's/^/  | /'; }
+
+deadline=$(( $(date +%s) + ${READY_TIMEOUT:-300} ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    if server_answers "$(server_setting PORT)" "$(server_setting HALOGEN_API_KEY)"; then
+        answer="$(server_first_model "$(server_setting PORT)" "$(server_setting HALOGEN_API_KEY)")"
+        echo "Live: ${answer:-$TARGET} (switched to $label)"
+        exit 0
+    fi
+    if ! detached_alive "$starter_pid"; then
         echo "Error: the start stopped before the model answered. Its last lines:" >&2
-        tail -n 20 "$START_LOG" >&2
+        log_tail >&2
+        echo "  Full log: $start_log" >&2
         exit 1
     fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
-        echo "Error: ${TARGET} did not answer within $(( READY_TIMEOUT / 60 )) minutes." >&2
-        echo "It is still coming up. Watch it: podman logs ${container}" >&2
-        exit 1
-    fi
-    sleep 5
+    sleep 3
 done
-
-echo "Live: $label"
+echo "Error: $label did not answer within ${READY_TIMEOUT:-300}s. It is still coming up. Its last lines:" >&2
+log_tail >&2
+echo "  Full log: $start_log" >&2
+echo "  Status: ./bin/status.sh" >&2
+exit 1

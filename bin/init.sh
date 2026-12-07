@@ -75,6 +75,7 @@ fi
 
 if [ "$ready" -eq 1 ]; then
     echo "Everything is ready. /halogen status shows the server."
+    echo "Models: /halogen models"
 elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
     # Setup is incomplete and the tools are here: run ./bin/setup.sh detached.
     # It answers its own prompts with their defaults on EOF stdin.
@@ -91,7 +92,7 @@ elif [ "$server_up" -eq 0 ] && have podman && have curl && have python3; then
         fi
         echo "It keeps running after this answer. Watch: /halogen status"
         echo "Everything it prints: $setup_log"
-        echo "When it is done, start the server: /halogen start"
+        echo "When it is done, choose/start a model: /halogen models  then  /halogen use <model>"
     fi
 else
     echo "Fix the lines above, then run /halogen init again."

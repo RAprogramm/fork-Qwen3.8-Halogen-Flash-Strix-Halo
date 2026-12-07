@@ -40,6 +40,7 @@ fi
 
 if [ -z "$name" ]; then
     echo "Halogen Flash — ${C_YELLOW}not running${C_OFF}."
+    last="$(last_used_model 2>/dev/null || true)"
     if setup_running; then
         got="$(du -sh "$(model_dir "${MODEL_KEYS[0]}")" 2>/dev/null | cut -f1 || true)"
         echo "Setup is downloading now${got:+, $got on disk so far}. Watch again in a while."
@@ -47,8 +48,13 @@ if [ -z "$name" ]; then
         declare -n first_label="MODEL_LABEL_${MODEL_KEYS[0]}"
         echo "Not set up on this machine yet. Run /halogen init to download the server and $first_label."
         unset -n first_label
+    elif [ -n "$last" ]; then
+        echo "Last used model: $last"
+        echo "Start it: ./bin/run.sh   (or ./bin/use.sh $last)"
     else
-        echo "Start it: ./bin/run.sh, or switch with ./bin/use.sh ${MODEL_KEYS[0]}"
+        echo "No last used model selected."
+        echo "Choose one: ./bin/models.sh"
+        echo "Start:      ./bin/use.sh <model>"
     fi
     exit 0
 fi
@@ -57,6 +63,10 @@ status=$(podman ps --format '{{.Status}}' --filter "name=^${name}$")
 version=$(container_env "$name" | sed -n 's/^HALOGEN_IMAGE_VERSION=//p')
 echo "${C_BOLD}Halogen Flash${C_OFF} — $label ($status)"
 printf '  %-12s%s\n' Version "${C_BOLD}${version:+$version · }port $PORT${C_OFF}"
+last="$(last_used_model 2>/dev/null || true)"
+if [ -n "$last" ]; then
+    printf '  %-12s%s\n' "Last used" "$last"
+fi
 # The server itself answers /health and /metrics: context, vision, slots,
 # speed, token totals, KV cache. Everything here is read, never changed;
 # a server that does not answer simply adds no lines. The NPU's share of the
@@ -125,6 +135,12 @@ case "$fresh" in
     current) printf '  %-12s%s\n' Weights "${C_GREEN}current${C_OFF}${C_DIM} — matches the Hugging Face listing${C_OFF}" ;;
     changed) printf '  %-12s%s\n' Weights "${C_YELLOW}upstream files changed${C_OFF} — ./bin/setup.sh re-checks and repairs" ;;
 esac
+if [ -n "${key:-}" ]; then
+    update_hint="$( (print_start_update_hints "$key") 2>/dev/null || true)"
+    if [ -n "$update_hint" ]; then
+        printf '  %-12s%s\n' "Update" "${C_YELLOW}${update_hint}${C_OFF}"
+    fi
+fi
 if podman_container_running "$HFS_SEARCH_CONTAINER"; then
     printf '  %-12s%s\n' "Web search" "${C_GREEN}on${C_OFF} — the local service answers"
 elif podman_container_exists "$HFS_SEARCH_CONTAINER"; then

@@ -268,6 +268,7 @@ mkdir -p "$REPO"
 cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$ROOT/.claude" "$ROOT/.claude-plugin" "$ROOT/config.env" "$REPO/"
 export FAKE_PODMAN_STATE="$SANDBOX/state"
 export FAKE_PODMAN_LOG="$SANDBOX/log"
+export HFS_SKIP_UPDATE_CHECK=1
 # Scripts that start the search service write their settings at machine
 # level; the lifecycle tests get a sandbox home so nothing lands in the
 # real one. The models folder is there too for runs without a config.env.
@@ -277,7 +278,7 @@ mkdir -p "$SANDBOX/lifehome/models/halogen/qwen"
 # a manifest copy belongs to the test, not to the machine.
 fakes() {
     env PATH="$FAKEBIN:$PATH" XDG_STATE_HOME="$SANDBOX/lifehome/.local/state" \
-        XDG_CACHE_HOME="$SANDBOX/lifehome/.cache" "$@"
+        XDG_CACHE_HOME="$SANDBOX/lifehome/.cache" HFS_SKIP_PREFLIGHT=1 "$@"
 }
 fake_reset() { : > "$FAKE_PODMAN_STATE"; : > "$FAKE_PODMAN_LOG"; }
 fake_state() { printf '%s\n' "$@" > "$FAKE_PODMAN_STATE"; }
@@ -489,7 +490,7 @@ cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$FBCOPY/"
     printf 'HALOGEN_IMAGE=halogen:test\n'
 } > "$SANDBOX/fbhome2/.config/halogen-flash/config.env"
 fake_reset
-fb_out="$(fakes env HOME="$SANDBOX/fbhome2" "$FBCOPY/bin/run.sh" 2>&1)"
+fb_out="$(fakes env HOME="$SANDBOX/fbhome2" "$FBCOPY/bin/run.sh" qwen 2>&1)"
 if printf '%s' "$fb_out" | grep -qF "config.env not found"; then
     bad "run.sh ignores the machine-level settings"
 else
@@ -504,7 +505,7 @@ check "run.sh rejects a weights folder it cannot mount" "must be an absolute pat
     fakes env HOME="$SANDBOX/lifehome" bash -c \
     "mkdir -p '$SANDBOX/relrepo' && cp -r '$ROOT/bin' '$ROOT/scripts' '$ROOT/lib' '$SANDBOX/relrepo/' && \
      sed 's|^MODELS_DIR=.*|MODELS_DIR=models|' '$REPO/config.env' > '$SANDBOX/relrepo/config.env' && \
-     '$SANDBOX/relrepo/bin/run.sh'"
+     '$SANDBOX/relrepo/bin/run.sh' qwen"
 
 echo "== the NPU knobs reach both shapes"
 # The memory floor config.env sets guards the host either way, so serve must
@@ -613,7 +614,7 @@ cp -r "$ROOT/bin" "$ROOT/scripts" "$ROOT/lib" "$NPU_REPO/"
     printf 'HALOGEN_IMAGE=halogen:test\nHALOGEN_NPU_MODELS=decider-0.8b\n'
 } > "$NPU_REPO/config.env"
 fake_reset
-fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/run.sh" >/dev/null 2>&1
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/run.sh" qwen >/dev/null 2>&1
 grep -qF -- '--device /dev/null' "$FAKE_PODMAN_LOG" \
     && ok "the device is passed when the driver published one" \
     || bad "the device never reached the container"
@@ -622,13 +623,13 @@ grep -qF 'HALOGEN_NPU_MODELS=decider-0.8b' "$FAKE_PODMAN_LOG" \
     || bad "the model list never reached the container"
 fake_reset
 check "a named sidecar with no device is skipped, not fatal" "starting without them" \
-    fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE="$SANDBOX/no-such-node" "$NPU_REPO/bin/run.sh"
+    fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE="$SANDBOX/no-such-node" "$NPU_REPO/bin/run.sh" qwen
 grep -qF "$SANDBOX/no-such-node" "$FAKE_PODMAN_LOG" \
     && bad "the missing device was still passed" || ok "the missing device is left out"
 
 fake_reset
 mkdir -p "$SANDBOX/lifehome/models/halogen/npu/decider-0.8b"
-fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/run.sh" >/dev/null 2>&1
+fakes env HOME="$SANDBOX/lifehome" HALOGEN_NPU_DEVICE=/dev/null "$NPU_REPO/bin/run.sh" qwen >/dev/null 2>&1
 grep -qF "$SANDBOX/lifehome/models/halogen/npu:/models/npu:ro" "$FAKE_PODMAN_LOG" \
     && ok "sibling NPU dir is mounted into /models/npu" \
     || bad "sibling NPU dir was not mounted"
@@ -741,7 +742,7 @@ check "log.sh rejects an unknown argument" "unknown argument" fakes "$REPO/bin/l
 
 echo "== read-only reports"
 check "status.sh reports the server" "Halogen Flash" "$ROOT/bin/status.sh"
-check "installed.sh lists models" "models on this machine" "$ROOT/bin/installed.sh"
+check "installed.sh lists models" "Installed models" "$ROOT/bin/installed.sh"
 check "init.sh runs the setup check" "setup check" env CLAUDE_SETTINGS="$SANDBOX/settings-check.json" "$ROOT/bin/init.sh"
 write_plugin_record "$SANDBOX/oldgate"
 check "init names the plugin update when its copy is old" "older than this folder" \
@@ -775,9 +776,9 @@ sed -i 's/Show which model runs right now.*/WRONG/' "$RG/.claude-plugin/commands
     && ok "a rebuilt table passes again" || bad "the rebuild did not settle the check"
 
 echo "== help --markdown (the same source, one row per command)"
-bin/help.sh --markdown 2>/dev/null | grep -qF 'Server | `/halogen:status`' \
+"$ROOT/bin/help.sh" --markdown 2>/dev/null | grep -qF 'Server | `/halogen:status`' \
     && ok "the markdown table names every command by category" || bad "the markdown table is empty"
-bin/help.sh --markdown 2>/dev/null | grep -qF 'qwen\|inkling' \
+"$ROOT/bin/help.sh" --markdown 2>/dev/null | grep -qF 'status\|list' \
     && ok "argument hints keep their pipe escaped" || bad "a pipe broke a table row"
 
 echo "== autostart drift (the unit names the script by its path)"
@@ -863,6 +864,39 @@ rm "$HFBIN/uvx"
 hf_outcome >"$SANDBOX/hf-out"
 [ "$(cat "$SANDBOX/hf-out")" = "none" ] \
     && ok "no CLI on the path falls through" || bad "a missing ladder claimed a download: $(cat "$SANDBOX/hf-out")"
+
+echo "== model selection UX"
+models_out="$("$REPO/bin/models.sh" 2>&1)"
+printf '%s' "$models_out" | grep -q "MODEL" && ok "models.sh shows table header" || bad "models.sh missing table header"
+printf '%s' "$models_out" | grep -q "INSTALLED" && ok "models.sh shows installed column" || bad "models.sh missing installed column"
+printf '%s' "$models_out" | grep -q "LAST_USED" && ok "models.sh shows last-used column" || bad "models.sh missing last-used column"
+check "models.sh rejects unknown filter" "Usage:" bash -c "'$REPO/bin/models.sh' nosuch 2>&1"
+check_rc "models.sh unknown filter exits 1" 1 bash -c "'$REPO/bin/models.sh' nosuch 2>&1"
+
+use_noarg="$("$REPO/bin/use.sh" 2>&1)"
+printf '%s' "$use_noarg" | grep -q "Choose:" && ok "use.sh with no arg shows choice hint" || bad "use.sh no-arg missing choice hint"
+printf '%s' "$use_noarg" | grep -q "MODEL" && ok "use.sh with no arg shows table" || bad "use.sh no-arg missing table"
+
+# last-used state is stored separately and read back
+STATE_HOME="$SANDBOX/statehome"
+mkdir -p "$STATE_HOME"
+env HOME="$STATE_HOME" bash -c ". '$REPO/lib/common.sh'; set_last_used_model '${MODEL_KEYS[0]}'; last_used_model" >"$SANDBOX/last"
+[ "$(cat "$SANDBOX/last")" = "${MODEL_KEYS[0]}" ] && ok "last used model is stored and read back" || bad "last used model mismatch: $(cat "$SANDBOX/last")"
+env HOME="$STATE_HOME" bash -c ". '$REPO/lib/common.sh'; set_last_used_model nosuch" >/dev/null 2>&1 \
+    && bad "invalid last used model accepted" || ok "invalid last used model rejected"
+
+# run.sh with no selected model shows table and exits 1 (no heavy start)
+nomodel_home="$SANDBOX/nomodelhome"
+mkdir -p "$nomodel_home/models/halogen/qwen"
+fake_reset
+nomodel_out=$(env HOME="$nomodel_home" PATH="$FAKEBIN:$PATH" XDG_STATE_HOME="$nomodel_home/.local/state" XDG_CACHE_HOME="$nomodel_home/.cache" FAKE_PODMAN_STATE="$FAKE_PODMAN_STATE" HFS_SKIP_PREFLIGHT=1 "$REPO/bin/run.sh" 2>&1) && bad "run.sh with no model should fail" || ok "run.sh with no selected model exits non-zero"
+printf '%s' "$nomodel_out" | grep -q "No model selected yet" && ok "run.sh with no model explains selection" || bad "run.sh no-model message missing"
+
+# gate start with no last-used model does not start a heavy model; it shows choices
+fake_reset
+gate_nomodel=$(printf '{"prompt":"/halogen start"}' | env PATH="$FAKEBIN:$PATH" HOME="$nomodel_home" FAKE_PODMAN_STATE="$FAKE_PODMAN_STATE" "$REPO/.claude/hooks/hfs-gate.sh")
+printf '%s' "$gate_nomodel" | grep -q "No last used model selected" && ok "gate start without last-used asks to choose" || bad "gate start without last-used did not ask to choose"
+printf '%s' "$gate_nomodel" | grep -q "MODEL" && ok "gate start without last-used shows table" || bad "gate start without last-used missing table"
 
 echo "== weights freshness (fake Hugging Face listing)"
 WF="$SANDBOX/wf"

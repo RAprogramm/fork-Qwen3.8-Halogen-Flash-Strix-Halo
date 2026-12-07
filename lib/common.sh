@@ -22,6 +22,15 @@ HFS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/registry.sh
 . "$HFS_ROOT/lib/registry.sh"
 
+# shellcheck source=lib/state.sh
+. "$HFS_ROOT/lib/state.sh"
+
+# shellcheck source=lib/model_ui.sh
+. "$HFS_ROOT/lib/model_ui.sh"
+
+# shellcheck source=lib/preflight.sh
+. "$HFS_ROOT/lib/preflight.sh"
+
 # shellcheck source=lib/logs.sh
 . "$HFS_ROOT/lib/logs.sh"
 
@@ -33,4 +42,7 @@ HFS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # shellcheck source=lib/weights.sh
 . "$HFS_ROOT/lib/weights.sh"
+
+# shellcheck source=lib/update_check.sh
+. "$HFS_ROOT/lib/update_check.sh"
 
