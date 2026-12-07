@@ -81,3 +81,55 @@ print_models_table() {
         unset -n label image
     done
 }
+
+print_npu_models_table() {
+    local filter="${1:-all}" dir configured loaded_list
+    dir="$(npu_dir)"
+    configured="$(npu_models 2>/dev/null || true)"
+    loaded_list="$(served_sidecars 2>/dev/null || true)"
+
+    local -a names=()
+    local name
+    if [ -n "$configured" ]; then
+        IFS=',' read -r -a _cfg <<<"$configured"
+        for name in "${_cfg[@]}"; do
+            name="${name//[[:space:]]/}"
+            [ -n "$name" ] && names+=("$name")
+        done
+    fi
+    if [ -d "$dir" ]; then
+        while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            local seen=0 n
+            for n in "${names[@]-}"; do [ "$n" = "$name" ] && seen=1 && break; done
+            [ "$seen" -eq 0 ] && names+=("$name")
+        done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort)
+    fi
+
+    [ "${#names[@]}" -gt 0 ] || return 0
+
+    echo ""
+    echo "NPU sidecar models:"
+    printf '%-28s %-10s %-8s %-11s %-8s %s\n' "MODEL" "INSTALLED" "LOADED" "CONFIGURED" "SIZE" "PATH"
+    for name in "${names[@]-}"; do
+        [ -n "$name" ] || continue
+        local installed="no" loaded="no" is_cfg="no" size="-" path="$dir/$name"
+        if [ -d "$path" ] && [ -n "$(ls -A "$path" 2>/dev/null)" ]; then
+            installed="yes"
+            size="$(du -sh "$path" 2>/dev/null | cut -f1 || true)"
+            [ -n "$size" ] || size="-"
+        fi
+        if printf '%s\n' "$loaded_list" | grep -qx "$name" 2>/dev/null; then
+            loaded="yes"
+        fi
+        if printf '%s' ",$configured," | grep -q ",$name," 2>/dev/null; then
+            is_cfg="yes"
+        fi
+        case "$filter" in
+            installed) [ "$installed" = "yes" ] || continue ;;
+            available|not-installed) [ "$installed" = "no" ] || continue ;;
+            running) [ "$loaded" = "yes" ] || continue ;;
+        esac
+        printf '%-28s %-10s %-8s %-11s %-8s %s\n' "$name" "$installed" "$loaded" "$is_cfg" "$size" "${path/#$HOME/~}"
+    done
+}

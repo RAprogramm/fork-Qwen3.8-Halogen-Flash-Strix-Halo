@@ -72,6 +72,11 @@ container starts serving instead of downloading.
 12. **Fetch phase** — offers to `podman pull` the image, then the weights.
     Arrived files are checked by exact byte size against the repo's live
     listing. The download includes only the files the configuration uses.
+13. **Git hooks (git checkout only)** — when run inside a git repo, setup sets
+    `core.hooksPath` to `.githooks`.
+14. **Integrations (optional)** — setup offers to configure detected
+    Claude Code/OpenCode integrations (server config, plugin/command install,
+    OpenCode provider/model sync).
 
 **`--lowvram`:** `./bin/setup.sh --lowvram` sets up the low VRAM model (ht43)
 with the 8-bit KV cache. `./bin/run.sh --lowvram` forces the 8-bit KV cache for
@@ -144,6 +149,8 @@ podman run --rm --name halogen-flash \
   --device /dev/kfd --device /dev/dri \
   --group-add keep-groups \
   --ipc=host \
+  --security-opt seccomp=unconfined \
+  --ulimit memlock=-1:-1 \
   -p 127.0.0.1:8731:8731 \
   -e HALOGEN_DOWNLOAD=peonist-ai/halogen-qwen3.8-flash-next \
   -e HALOGEN_KV_SLOTS=4 \
@@ -152,6 +159,7 @@ podman run --rm --name halogen-flash \
   [-e HALOGEN_KV_POOL_POSITIONS=...] [-e HALOGEN_CTX=...] \
   [-e HALOGEN_MODEL_ID=...] [-e HALOGEN_VISION_TOWER=1] \
   [-e HALOGEN_KV8=1] [-e HALOGEN_REASONING_EFFORT=...] [-e KEY=value ...] \
+  [-e HALOGEN_NPU_MODELS=... -e HSA_OVERRIDE_GFX_VERSION=11.5.1 -v ~/models/halogen/npu:/npu] \
   -v ~/models/halogen-models:/models \
   ghcr.io/peonist-ai/halogen-flash-server:0.20.7
 ```
@@ -161,6 +169,10 @@ podman run --rm --name halogen-flash \
   see the image's `docker-compose.yml` comments.
 - `--group-add keep-groups` is the podman form of being in the `video` and
   `render` groups.
+- `--security-opt seccomp=unconfined` and `--ulimit memlock=-1:-1` are part of
+  the standard GPU container args used by the scripts.
+- NPU sidecar args are added only when NPU models are configured and the device
+  is available.
 - The engine's own port (8730) is **never published**: its protocol has no
   authentication. Only the API (8731, mapped to `$PORT` on the `BIND_HOST`
   address) is reachable.

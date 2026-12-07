@@ -68,8 +68,8 @@ The upstream [claudejaune/Qwen3.8-Halogen-Flash-Strix-Halo](https://github.com/c
 |---|---|
 | **NPU sidecar** | `npu.sh`: serve the small NPU models **alone** (server answers with no big checkpoint, the coder model moves in later), `host-check`/`host-install` for the IOMMU + fabric-clock gates, `autostart` at login, `probe` for live timings, `list`/`check`/`fetch`/`update` against the image's own manifest, and NPU manifest checks during `refresh.sh` |
 | **One server, one port, one name** | the checkpoint is a *slot* in one container: `./bin/npu.sh serve` fills it with the small models, `./bin/run.sh` takes the port back for the big model — no more port wars |
-| **Model registry** | several models (`qwen`, `inkling`, `flint`) from one registry: `use`, `switch`, `delete`, `installed` all read the same source |
-| **Plugin + hook** | the `/halogen` command set for Claude Code answers from local scripts — even while the server is stopped or swapping |
+| **Model registry** | several models (`qwen`, `inkling`, `flint`) from one registry: `use`, `switch`, `install`, `delete`, `models`, `installed` share one source and last-used model state |
+| **Plugin + integrations** | `/halogen` commands for Claude Code and OpenCode run local scripts (no model request needed), with setup-time integration checks/config sync |
 | **Web search** | a local SearXNG service your Claude Code searches go through; settings survive plugin updates (machine-level folder) |
 | **Settings that outlive updates** | `config.env` and search settings are mirrored to a machine-level folder, so a plugin update never loses them |
 | **Diagnostics** | `status.sh` with live metrics (tok/s, KV cache, slots), `log.sh` to follow the model, start logs pruned to the newest ten |
@@ -104,8 +104,8 @@ The upstream [claudejaune/Qwen3.8-Halogen-Flash-Strix-Halo](https://github.com/c
 The server needs **no terminal of its own**:
 
 1. **At login the NPU models come up by themselves** — `./bin/npu.sh autostart on` writes a user unit that serves the small models alone, so the machine answers the moment it boots.
-2. **For coding, just say `/halogen start` in Claude Code** (or run `./bin/run.sh`): the big model takes the port back from the NPU-only server, and the chat waits until it answers.
-3. **Switch and manage everything from the same chat**: `/halogen:use inkling` or `/halogen:use flint`, `/halogen:stop`, `/halogen:restart`, `/halogen:serve` to give the port back to the small models, `/halogen:npu status` to check sidecars, `/halogen status` to see what answers.
+2. **For coding, start the last-used model** with `/halogen:start` in Claude Code/OpenCode (or `./bin/use.sh` / `./bin/run.sh <model>` in CLI). If no model was selected before, the command shows the model table so you can pick one.
+3. **Switch and manage everything from the same chat/CLI**: `/halogen:models`, `/halogen:use <model>`, `/halogen:install <model>`, `/halogen:stop`, `/halogen:restart`, `/halogen:serve` (NPU-only sidecars), `/halogen:npu status`, and `/halogen:status`.
 
 ## Command reference
 
@@ -122,7 +122,8 @@ The `/halogen` surface, generated from the plugin's command files (`./scripts/re
 | Server | `/halogen:npu [status\|list\|check\|fetch\|update\|probe\|host-check\|serve\|autostart ...]` | Manage NPU sidecar models (status/list/check/fetch/update/probe/serve/autostart) |
 | Models | `/halogen:install <model>` | Prepare an installed/ready model entry (does not start the model) |
 | Models | `/halogen:use [model] [--force]` | Show model table, or start/switch to a selected installed model |
-| Models | `/halogen:models [list\|installed\|available\|running\|remote]` | Show model table (installed/running/last used) or remote Hugging Face catalog |
+| Models | `/halogen:models [list\|installed\|available\|running\|remote]` | List main and NPU models with installed/running/last-used status |
+| Models | `/halogen:installed` | List installed main and NPU models |
 | Models | `/halogen:delete <model> [confirm]` | Delete a downloaded model (asks to confirm first) |
 | Setup | `/halogen:init` | Check this machine and set up Halogen Flash if missing |
 | Help | `/halogen:help` | List all Halogen Flash commands with one line each |
@@ -132,15 +133,29 @@ Direct CLI beyond the commands above: `./bin/setup.sh` (onboarding), `./bin/refr
 
 ---
 
-## Using with coding agents (Pi, OpenCode, etc)
+## Using with coding agents (Pi, OpenCode, Claude Code)
 
-Point your harness to the address, port (`http://127.0.0.1:8731/v1` by default), and API key you chose, or tell your agent to add it to your harness' models list. It should then appear as `Halogen Qwen 3.8 Flash` (or whatever you named it) in your list.
+Point your harness to the address, port (`http://127.0.0.1:8731/v1` by default), and API key you chose.
 
-### Using with Claude Code
+### OpenCode
+
+This repo includes an OpenCode command (`.opencode/commands/halogen.md`) that runs `./bin/halogen.sh $ARGUMENTS`.
+
+To install a global `/halogen` command and sync the local Halogen provider/model config:
+
+```bash
+./scripts/integrations.sh --ask
+# or manually:
+./scripts/opencode-config.sh sync qwen
+```
+
+`opencode-config.sh` registers a `halogen` OpenAI-compatible provider in `~/.config/opencode/opencode.json` (or `OPENCODE_CONFIG`) and selects `halogen/<model>`. On `use/install/delete`, the local model selection is synced/removed automatically.
+
+### Claude Code
 
 Run `./scripts/claude-config.sh` after setup to point Claude Code at this server. It adds the server address, the API key, and the model names to `~/.claude/settings.json`, leaves everything else in that file untouched, and changes nothing when the values already match. Restart Claude Code to apply.
 
-The repo ships a `/halogen` integration that answers from local scripts, without a request to the server: `status`, `start`, `stop`, `restart`, `serve`, `npu`, `use qwen|inkling|flint`, `models`, `installed`, `delete qwen|inkling|flint`, `init`, and `help`. Open Claude Code in this repo's folder and the commands work as they are (approve the project hook when asked, once).
+The repo ships a `/halogen` integration that answers from local scripts, without a request to the server: `status`, `start`, `stop`, `restart`, `serve`, `npu`, `use`, `models`, `installed`, `install`, `delete`, `init`, and `help`. Open Claude Code in this repo's folder and the commands work as they are (approve the project hook when asked, once).
 
 To use the commands from any folder, install the integration as a plugin from your own marketplace:
 
@@ -149,9 +164,9 @@ To use the commands from any folder, install the integration as a plugin from yo
 /plugin install halogen@ra
 ```
 
-Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use <model>`, `/halogen:serve`, `/halogen:npu status`, `/halogen:models`, `/halogen:installed`, `/halogen:delete`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
+Then the commands are `/halogen:status`, `/halogen:start`, `/halogen:stop`, `/halogen:use <model>`, `/halogen:serve`, `/halogen:npu status`, `/halogen:models`, `/halogen:installed`, `/halogen:install <model>`, `/halogen:delete <model>`, `/halogen:restart`, `/halogen:init`, and `/halogen:help`.
 
-No clone needed: on a machine without Halogen Flash, `/halogen` says so, `/halogen init` starts setup and the download of Qwen3.8-Flash-Next in the background, `/halogen status` shows the progress, and `/halogen start` starts the last used model once it is ready. Use `/halogen models` to see installed/running models and pick one.
+No clone needed: on a machine without Halogen Flash, `/halogen` says so, `/halogen init` starts setup in the background, `/halogen status` shows progress, and `/halogen start` starts the last used model once it is ready. Use `/halogen models` to see installed/running models and pick one.
 
 ### Web search for Claude Code
 

@@ -3,7 +3,7 @@
 Quick fixes first:
 
 - **Do not use sudo** — `./bin/setup.sh`, `./bin/refresh.sh`, and `./bin/run.sh` must run as your normal user. Rootless podman owns the container; root would write models to `/root/models`.
-- **Container name in use** — a previous `./bin/run.sh` left a stopped `halogen-flash` container: `./bin/stop.sh` removes it, then `./bin/run.sh` again.
+- **Container name in use** — a previous run left a stopped Halogen Flash model container (for example `halogen-flash`): `./bin/stop.sh` removes stopped leftovers, then start again.
 - **Port in use** — change `PORT` in config.env or stop whatever holds it.
 - **Kernel too old** — the engine needs kernel 7.0+. `./bin/setup.sh` refuses to continue on an older running kernel; boot a newer one first.
 - **WSL2 is not a supported host.** The engine runs on the amdgpu/KFD stack; the GPU registration is refused there. Boot native Linux on the same hardware.

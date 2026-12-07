@@ -38,8 +38,10 @@ case "$FILTER" in
         esac
         echo ""
         print_models_table "$FILTER"
+        print_npu_models_table "$FILTER"
         echo ""
-        echo "Use: ./bin/use.sh <model>      start/switch"
-        echo "     ./bin/models.sh remote    Hugging Face catalog"
+        echo "Use:    ./bin/use.sh <model>      start/switch main model"
+        echo "NPU:    ./bin/npu.sh list|status|fetch"
+        echo "Remote: ./bin/models.sh remote    Hugging Face catalog"
         ;;
 esac
