@@ -390,7 +390,7 @@ cmd_host_check() {
     fi
 
     if [ -d /lib/firmware/amdnpu ]; then
-        printf '  %-16s%s\n' Firmware "${C_GREEN}present${C_OFF} ($(ls /lib/firmware/amdnpu 2>/dev/null | tr '\n' ' '))"
+        printf '  %-16s%s\n' Firmware "${C_GREEN}present${C_OFF} ($(find /lib/firmware/amdnpu -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | tr '\n' ' '))"
     else
         printf '  %-16s%s\n' Firmware "${C_RED}missing${C_OFF} — install linux-firmware"
     fi
@@ -476,7 +476,7 @@ cmd_host_install() {
         # when /etc/default/grub exists, so the tool it names is here.
         GRUB_REBUILD="$(grub_rebuild_cmd)"
         # shellcheck disable=SC2086  # a fixed command and its two words
-        $GRUB_REBUILD 2>/dev/null && echo "  grub.cfg rebuilt" || warn "grub rebuild failed — run '$GRUB_REBUILD' by hand"
+        if $GRUB_REBUILD 2>/dev/null; then echo "  grub.cfg rebuilt"; else warn "grub rebuild failed — run '$GRUB_REBUILD' by hand"; fi
     else
         echo "  no systemd-boot, grubby or grub config found — set iommu.passthrough=1 by hand before rebooting"
     fi

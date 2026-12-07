@@ -58,7 +58,7 @@ if [ "$server_up" -eq 1 ]; then
     # so. With the server down it cannot learn the model name, so the hint
     # waits for a running server.
     "$SCRIPT_DIR/../scripts/claude-config.sh" || true
-elif [ -z "${ANTHROPIC_BASE_URL:-}" ] && [ -n "$PORT" ]; then
+elif [ -n "$PORT" ]; then
     echo "To run Claude Code on this server: start it, then run ./scripts/claude-config.sh once — it writes the address and key into Claude Code's settings."
 fi
 

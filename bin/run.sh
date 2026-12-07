@@ -135,7 +135,8 @@ PUBLISH=()
 publish_args PUBLISH
 
 # Value ranges — same rules setup.sh enforces, for a hand-edited config
-if (( 10#$PORT < 1024 || 10#$PORT > 65535 )); then
+# Value ranges — same rules setup.sh enforces, for a hand-edited config
+if [[ -n "${PORT:-}" ]] && (( 10#$PORT < 1024 || 10#$PORT > 65535 )); then
     echo "Error: PORT must be between 1024 and 65535 (root ports 1-1023 are never used), got '$PORT' in config.env." >&2
     exit 1
 fi
@@ -220,7 +221,10 @@ if [[ "$MODEL_KEY" != "${MODEL_KEYS[0]}" ]]; then
     exec "${m_cmd[@]}"
 fi
 
-CONTAINER_NAME="$MODEL_CONTAINER_qwen"
+# Container name for the main model (loaded from registry.sh)
+declare -n _hfs_main_container="MODEL_CONTAINER_qwen"
+CONTAINER_NAME="$_hfs_main_container"
+unset -n _hfs_main_container
 
 # take_port_from_running_server — a start of the main model needs the port,
 # and the server holding it answers in one of two shapes: with a checkpoint
@@ -246,7 +250,9 @@ if [[ "$EXPLICIT_MODEL" == "false" && "$LOG" == "false" && "$LOWVRAM" == "false"
         _running_name="$_rc"
         unset -n _rc
         if [[ "$running_key" == "$MODEL_KEY" ]] && server_without_checkpoint "$_running_name"; then
-            echo "Stopping $(model_stop_name "$_running_name" "$MODEL_LABEL_qwen") — the model needs its port."
+            declare -n _hfs_label="MODEL_LABEL_$running_key"
+            echo "Stopping $(model_stop_name "$_running_name" "$_hfs_label") — the model needs its port."
+            unset -n _hfs_label
             stop_model "$_running_name" >/dev/null
         else
             exec "$SCRIPT_DIR/status.sh"
@@ -505,6 +511,7 @@ echo ""
 # The search service borrows the model's network namespace. If the model exits
 # or run.sh is interrupted, leave no stale search container behind: a leftover
 # search keeps pasta/netns alive and can block the next start on the same port.
+# shellcheck disable=SC2329
 cleanup() {
     search_down >/dev/null 2>&1 || true
 }
@@ -514,13 +521,16 @@ trap cleanup EXIT
 # stay stoppable by stop.sh. Forward SIGTERM/SIGINT to it so stopping run.sh
 # stops the model instead of leaving an orphaned container behind.
 if [[ -z "${PODMAN_CHILD_PID:-}" ]]; then
+    # shellcheck disable=SC2329
     forward_to_container() {
         local sig="$1"
         if [[ -n "${PODMAN_CHILD_PID:-}" ]] && kill -0 "$PODMAN_CHILD_PID" 2>/dev/null; then
             kill -"$sig" "$PODMAN_CHILD_PID" 2>/dev/null || true
         fi
     }
+    # shellcheck disable=SC2329
     term_handler() { forward_to_container TERM; }
+    # shellcheck disable=SC2329
     int_handler()  { forward_to_container INT; }
     trap term_handler TERM
     trap int_handler INT
